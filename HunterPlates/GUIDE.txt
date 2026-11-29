@@ -1,0 +1,72 @@
+HunterPlates 1.1.4 - quick guide
+================================
+Enemy nameplates for hunters on WoW: Forever.
+
+
+INSTALL
+-------
+Easiest: double-click "Update HunterPlates.bat".
+  If Windows warns you about the file, click "More info" and then
+  "Run anyway" (or just "Run").
+  It finds your game, installs HunterPlates and keeps it up to date by
+  itself: it checks for a new version every time you sign in to Windows.
+
+By hand instead: unzip into your AddOns folder, so you end up with:
+  World of Warcraft\_forever_\Interface\AddOns\HunterPlates\HunterPlates.toc
+
+Then:
+1. Start the game (or type /reload if you are already in).
+   HunterPlates must be ticked in the AddOns list on the character screen.
+2. Turn enemy nameplates on (WoW's nameplate key, V by default).
+
+
+UPDATES
+-------
+With "Update HunterPlates.bat", new versions arrive by themselves.
+A new version loads when you log in, or when you type /reload.
+
+
+WHAT YOU SEE ON AN ENEMY PLATE
+------------------------------
+- Health bar with HP on the left (1,234) and percent on the right (82%).
+- Damage: the lost part flashes white, turns silver, then drains away.
+  Big hits (15% of max health or more) shake the bar.
+- Death: the bar flashes, silver shards burst out, the level turns
+  into a skull and the plate fades away.
+- Your target has a white rim around its bar.
+- Bar color: red = hostile, yellow = neutral, gray = tapped by someone else.
+
+Friendly plates stay as Blizzard draws them.
+
+
+RANGE LABEL (hunters only)
+--------------------------
+Shown above the bar:
+
+  Melee            blue    in melee range
+  Dead zone        red     too close to shoot, too far for melee
+  Auto Shot range  green   you can shoot it
+  Out of range     gray    too far to shoot; the plate fades
+
+"Melee" needs Wing Clip or Mongoose Bite learned. Until then, mobs
+close to you show "Too close" instead.
+Other classes get the plates without the range label.
+
+
+COMMANDS
+--------
+  /hplates options    settings window (plate size 50-200%)
+  /hplates test       preview plate in the middle of the screen;
+                      type it again to stop
+  /hplates off        turn the plates off until /reload
+  /hplates on         turn them back on
+  /hplates probe      diagnostic window for bug reports
+  /hplates debug      raw range answers under every plate;
+                      type it again to hide them
+
+
+SOMETHING WRONG?
+----------------
+Target the mob where it goes wrong, type /hplates probe, press Ctrl+C
+(the text is already selected) and paste it to whoever gave you the
+addon. A screenshot of the window works too.
