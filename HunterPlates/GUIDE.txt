@@ -1,4 +1,4 @@
-HunterPlates 1.5.1 - quick guide
+HunterPlates 1.5.2 - quick guide
 ================================
 Enemy nameplates for hunters on WoW: Forever.
 
@@ -54,7 +54,8 @@ The border around the bar shows the range in color:
   green   Auto Shot range  you can shoot it
   gray    Out of range     too far to shoot; the plate fades a bit
 
-In /hplates options it can also show as a label under the bar (or both),
+In /hplates options it can also show as a label under the bar (or both)
+or only on your target,
 and you set the border thickness, the label size and how much far
 plates fade.
 
