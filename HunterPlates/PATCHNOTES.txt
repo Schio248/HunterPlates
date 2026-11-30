@@ -4,6 +4,16 @@ Newest first. After an update, log in again or type /reload in the game.
 All settings are in /hplates options (or Esc > Options > AddOns > HunterPlates).
 
 
+1.7.0
+-----
+New:
+- Name size setting (8 to 16), so names are readable on every plate.
+- Aggro marker: a small red "!" next to the name when that mob is
+  attacking you (not your pet). Can be turned off.
+Tip: neutral mobs are red by default. For yellow neutral mobs, tick
+"Neutral yellow, tapped gray" in /hplates options.
+
+
 1.6.0
 -----
 New:

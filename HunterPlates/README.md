@@ -1,4 +1,4 @@
-# HunterPlates 1.6.0
+# HunterPlates 1.7.0
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -11,6 +11,7 @@ Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`).
 | HP text | Current health on the left of the bar (`1,234`), percentage on the right (`82%`). |
 | Range (hunters only) | By default the bar's border (2 px, setting: 1–6 px) takes the band's color: **Melee** blue, **Dead zone** red, **Auto Shot range** green, **Out of range** gray. Setting: border, label, or both. Without a range to show (label only, other plates with "Range only on my target", non-hunters) there is no border (up to 1.5.2 it was black). The label sits under the bar: the band's name in white on its color, 13-point text, 18 px tall at 100% (label size setting: 50–200%). |
 | Fade | Beyond Auto Shot range (35 yd) the plate fades to 70% (setting: 20–100%). The game's own dimming of its plates (not targeted, far, behind walls) does not reach HunterPlates' plates (since 1.3.1). |
+| Aggro | A small red box with a white "!" at the right end of the name row while the mob targets you (not your pet). Setting: on/off. If the game hides whom the mob targets, its hidden answer drives the marker's visibility. |
 | Target | White 1 px rim around the target's bar: outside the border, or right around the bar when there is no border. |
 | Debuffs | Blizzard's own debuff icons stay visible where Blizzard puts them, drawn above HunterPlates' plate (since 1.5.2; before, the bar covered them): the game draws the icons and their timers (by default your own debuffs), hidden values included. Setting: on/off. |
 | Colors | Enemy players in their class color (setting, on by default; red if the game hides the class). Mobs red; with the neutral/tapped setting on: neutral yellow, tapped gray. |
@@ -105,6 +106,7 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 
 | Setting | Range | Default | Effect |
 |---|---|---|---|
+| Name size | 8–16 pt, 1 pt steps | 10 pt | The mob's name and level text; the death skull follows. |
 | Plate size | 50–200 % | 100 % | Scales the whole HunterPlates plate: bar, HP number and %, name, level, range label. The death copy and `/hplates test` use the same size. At 100 % the bar is 150 × 16 px. |
 | Range shows on | Border / Label / Border and label | Border | Where the range band shows: the bar's border color, the label under the bar, or both. |
 | Range only on my target | on / off | off | On: only your target's plate shows the range (border color and label); other plates have no border. Fading out of range still applies to all plates. |
@@ -116,6 +118,7 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 | Damage effect | Full / Simple (no sparks) / Off | Full | Full: flash, rim glow, silver part with a shine, shake on big hits, sparks while it drains. Simple: flash, rim glow and the silver part draining; no shine, shake or sparks (also not in the death drain). Off: the bar just drops. A saved "off" from the 1.2.0–1.5.3 checkbox becomes Off. |
 | Death effect | on / off | on | Off: the plate just goes when the mob dies; no copy, no shards. |
 | Debuffs above the plate (Blizzard's icons) | on / off | on | On: Blizzard's debuff frame (the UnitFrame's `AurasFrame`) ignores its parent's transparency and stays visible; the rest of Blizzard's plate stays invisible. Its own setting is put back when the plate goes. Off: hidden with the rest. |
+| Aggro marker (the mob targets you) | on / off | on | The red "!" next to the name while the mob targets you; the name leaves 15 px for it. |
 | Class colors for enemy players | on / off | on | Enemy players' bars in their class color; a class the game hides stays red. Mobs are not affected. |
 | Neutral yellow, tapped gray (off: all red) | on / off | off | Off: every bar is red. On: neutral mobs yellow, mobs tapped by someone else gray. |
 
@@ -142,6 +145,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.5.2: 149 offline tests: plus the debuff frame drawn 12 levels above the plate, raised again when the game resets it, its own level back when the setting is off or the plate goes; Range only on my target (other plates black, the target keeps its color and label, the color moves with a new target, fading still on other plates, off again); no debuff reads in combat; the probe's debuff-frame geometry line.
 - 1.5.3: 150 offline tests: the black-border checks now expect no border (label mode, other plates with Range only on my target, after a reload, plates back in the pool), plus the target rim's position with and without a border. 1.5.2 fails 7 of them.
 - 1.6.0: 169 offline tests: plus Full (flash, shine, shake on a big hit, sparks while draining), Simple (flash, no shine, no shake, no sparks, still drains), Off, the old saved checkbox value becoming Off, a broken value becoming Full; class colors (mage, warrior, a hidden class red, mobs red, checkbox off and on, a neutral player keeps its class color, the death copy keeps it).
+- 1.7.0: 188 offline tests: plus name size (10 pt default, 14 pt live with the skull, new plates, the 16 pt limit, Reset, the death copy), the aggro marker (a mob on you, on your pet, on nobody, turning to you and away within 0.1 s, a hidden yes and no answer, the name's room, the checkbox, the probe line, no marker on the death copy).
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -165,10 +169,12 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.5.1: not reported back yet.
 - In game, 1.5.2: the black border on plates without a range color was not wanted.
 - 1.5.3: not reported back yet.
-- 1.6.0: **not yet tested in game**.
+- In game, 1.6.0 (friend): neutral mobs red (the neutral/tapped colors setting is off by default); names small unless the mob is targeted (the game likely draws the targeted plate bigger).
+- 1.7.0: **not yet tested in game**.
 
 ## Changes
 
+- **1.7.0:** Name size setting (8–16 pt); aggro marker while the mob targets you (setting); `/hplates probe` shows whether the target targets you.
 - **1.6.0:** Damage effect setting Full / Simple / Off (Simple: no sparks, shine or shake); class colors for enemy players (setting, on by default).
 - **1.5.3:** no border where it was black (no range to show); the target rim moves in to the bar then.
 - **1.5.2:** Blizzard's debuff icons are drawn above HunterPlates' plate (the bar covered them); setting "Range only on my target"; no debuff reads in combat any more (the game blocks them); `/hplates probe` shows the debuff frame's size and anchor.
