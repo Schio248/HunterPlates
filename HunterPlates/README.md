@@ -1,4 +1,4 @@
-# HunterPlates 1.5.3
+# HunterPlates 1.6.0
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -6,14 +6,14 @@ Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`).
 
 | Part | Behaviour |
 |---|---|
-| Damage | (Setting: on/off.) The health bar drops at once. The lost part flashes white (0.08 s), fades to metallic silver (0.22 s), a shine sweeps across it, then after 0.35 s it drains down over 0.45 s with a bright edge and sparks. Quick hits merge into one silver part. Hits of 15% max health or more shake the bar for 0.18 s. |
+| Damage | (Setting: Full, Simple or Off. Simple: no shine, shake or sparks. Off: the bar just drops.) The health bar drops at once. The lost part flashes white (0.08 s), fades to metallic silver (0.22 s), a shine sweeps across it, then after 0.35 s it drains down over 0.45 s with a bright edge and sparks. Quick hits merge into one silver part. Hits of 15% max health or more shake the bar for 0.18 s. |
 | Death | (Setting: on/off; off: the plate just goes.) The last silver part drains, the whole bar flashes white, 18 silver shards burst out and fall, the level turns into a skull, and the plate sinks 8 px and fades out over 0.6 s. |
 | HP text | Current health on the left of the bar (`1,234`), percentage on the right (`82%`). |
 | Range (hunters only) | By default the bar's border (2 px, setting: 1–6 px) takes the band's color: **Melee** blue, **Dead zone** red, **Auto Shot range** green, **Out of range** gray. Setting: border, label, or both. Without a range to show (label only, other plates with "Range only on my target", non-hunters) there is no border (up to 1.5.2 it was black). The label sits under the bar: the band's name in white on its color, 13-point text, 18 px tall at 100% (label size setting: 50–200%). |
 | Fade | Beyond Auto Shot range (35 yd) the plate fades to 70% (setting: 20–100%). The game's own dimming of its plates (not targeted, far, behind walls) does not reach HunterPlates' plates (since 1.3.1). |
 | Target | White 1 px rim around the target's bar: outside the border, or right around the bar when there is no border. |
 | Debuffs | Blizzard's own debuff icons stay visible where Blizzard puts them, drawn above HunterPlates' plate (since 1.5.2; before, the bar covered them): the game draws the icons and their timers (by default your own debuffs), hidden values included. Setting: on/off. |
-| Colors | All red. With the setting on: hostile red, neutral yellow, tapped gray. |
+| Colors | Enemy players in their class color (setting, on by default; red if the game hides the class). Mobs red; with the neutral/tapped setting on: neutral yellow, tapped gray. |
 
 HunterPlates hides everything Blizzard draws on an enemy plate (its whole UnitFrame, or every part of the plate if there is no UnitFrame), Blizzard's cast bar included; Blizzard's debuff icons stay visible unless the Debuffs setting is off. Hidden means fully transparent, including parts set to ignore their parent's transparency; if Blizzard changes a part's transparency, HunterPlates sets it back at once and checks again every frame. HunterPlates never calls Show or Hide on Blizzard's frames: that would run Blizzard's own scripts from addon code, which broke Blizzard's plates in 1.0.4. When the plate goes away, every part gets its original transparency back. Friendly plates are left to Blizzard.
 
@@ -113,9 +113,10 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 | Opacity out of range | 20–100 % | 70 % | How visible a plate stays beyond Auto Shot range. 100 % turns the fading off. |
 | Bar text | Number and % / Number / % / None | Number and % | Which numbers the bar shows. |
 | Number format | 12,345 / 12.3k | 12,345 | How the HP number is written: 12.3k, 1.5m. While the game hides health values, the client's own short format or a plain number is used. |
-| Silver damage effect | on / off | on | Off: the bar just drops; no flash, silver part, shine, shake or sparks. |
+| Damage effect | Full / Simple (no sparks) / Off | Full | Full: flash, rim glow, silver part with a shine, shake on big hits, sparks while it drains. Simple: flash, rim glow and the silver part draining; no shine, shake or sparks (also not in the death drain). Off: the bar just drops. A saved "off" from the 1.2.0–1.5.3 checkbox becomes Off. |
 | Death effect | on / off | on | Off: the plate just goes when the mob dies; no copy, no shards. |
 | Debuffs above the plate (Blizzard's icons) | on / off | on | On: Blizzard's debuff frame (the UnitFrame's `AurasFrame`) ignores its parent's transparency and stays visible; the rest of Blizzard's plate stays invisible. Its own setting is put back when the plate goes. Off: hidden with the rest. |
+| Class colors for enemy players | on / off | on | Enemy players' bars in their class color; a class the game hides stays red. Mobs are not affected. |
 | Neutral yellow, tapped gray (off: all red) | on / off | off | Off: every bar is red. On: neutral mobs yellow, mobs tapped by someone else gray. |
 
 If the saved file is missing or a value is broken, the default is used. More settings go in the same window: one row in the `OPTIONS` table at the top of `HunterPlates.lua`.
@@ -140,6 +141,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.5.1: 139 offline tests: plus the name row and label positions at 2 px and 6 px borders (1.5.0 fails both).
 - 1.5.2: 149 offline tests: plus the debuff frame drawn 12 levels above the plate, raised again when the game resets it, its own level back when the setting is off or the plate goes; Range only on my target (other plates black, the target keeps its color and label, the color moves with a new target, fading still on other plates, off again); no debuff reads in combat; the probe's debuff-frame geometry line.
 - 1.5.3: 150 offline tests: the black-border checks now expect no border (label mode, other plates with Range only on my target, after a reload, plates back in the pool), plus the target rim's position with and without a border. 1.5.2 fails 7 of them.
+- 1.6.0: 169 offline tests: plus Full (flash, shine, shake on a big hit, sparks while draining), Simple (flash, no shine, no shake, no sparks, still drains), Off, the old saved checkbox value becoming Off, a broken value becoming Full; class colors (mage, warrior, a hidden class red, mobs red, checkbox off and on, a neutral player keeps its class color, the death copy keeps it).
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -162,10 +164,12 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - In game, 1.5.0 probe (build 71139, in combat): every debuff read failed with `Auras cannot be accessed when secret while tainted by 'HunterPlates'`.
 - 1.5.1: not reported back yet.
 - In game, 1.5.2: the black border on plates without a range color was not wanted.
-- 1.5.3: **not yet tested in game**.
+- 1.5.3: not reported back yet.
+- 1.6.0: **not yet tested in game**.
 
 ## Changes
 
+- **1.6.0:** Damage effect setting Full / Simple / Off (Simple: no sparks, shine or shake); class colors for enemy players (setting, on by default).
 - **1.5.3:** no border where it was black (no range to show); the target rim moves in to the bar then.
 - **1.5.2:** Blizzard's debuff icons are drawn above HunterPlates' plate (the bar covered them); setting "Range only on my target"; no debuff reads in combat any more (the game blocks them); `/hplates probe` shows the debuff frame's size and anchor.
 - **1.5.1:** the name row and the range label move with the border thickness (a border of 3 px or more covered the name, which sat at a fixed 3 px).

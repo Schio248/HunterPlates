@@ -1,4 +1,4 @@
--- HunterPlates 1.5.3 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.6.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -11,7 +11,8 @@
 --    bar (setting). Beyond Auto Shot range (35 yd) the plate fades to 70%.
 --  * Settings (/hplates options, or the game's Options -> AddOns): plate size,
 --    where the range shows, border thickness, range label size, opacity out of range, bar text,
---    number format, damage effect, death effect, neutral/tapped colors.
+--    number format, damage effect (full, simple, off), death effect,
+--    neutral/tapped colors, class colors for enemy players.
 --  * Debuffs: Blizzard's own debuff icons (the game draws them and their
 --    timers) stay visible, drawn above HunterPlates' plate; setting. Addons
 --    can't read debuffs in combat on Forever (build 71139: "Auras cannot be
@@ -217,10 +218,12 @@ local OPTIONS = {
   { key = "hpText", label = "Bar text", default = "both",
     choices = { { "both", "Number and %" }, { "number", "Number" }, { "percent", "%" }, { "none", "None" } } },
   { key = "numFormat", label = "Number format", default = "full", choices = { { "full", "12,345" }, { "short", "12.3k" } } },
-  { key = "damageFx", label = "Silver damage effect", toggle = true, default = true },
+  { key = "damageStyle", label = "Damage effect", default = "full",
+    choices = { { "full", "Full" }, { "simple", "Simple (no sparks)" }, { "off", "Off" } } },
   { key = "deathFx", label = "Death effect", toggle = true, default = true },
   { key = "debuffs", label = "Debuffs above the plate (Blizzard's icons)", toggle = true, default = true },
   { key = "reactionColors", label = "Neutral yellow, tapped gray (off: all red)", toggle = true, default = false },
+  { key = "classColors", label = "Class colors for enemy players", toggle = true, default = true },
 }
 local opts = {}
 for _, o in ipairs(OPTIONS) do opts[o.key] = o.default end
@@ -232,6 +235,8 @@ local function loadOptions()
     db = {}
     HunterPlatesDB = db
   end
+  if db.damageStyle == nil and db.damageFx == false then db.damageStyle = "off" end   -- 1.2.0-1.5.3 checkbox
+  db.damageFx = nil
   for _, o in ipairs(OPTIONS) do
     local v = db[o.key]
     if o.toggle then
@@ -797,15 +802,19 @@ local function secretText(p, hp, unit)
   if not ok then p.pctText:SetText("") end
 end
 
+-- Full: flash, rim glow, shine, shake on big hits, sparks while draining.
+-- Simple: flash, rim glow and the silver part draining; no shine, shake or sparks.
 local function hitFx(p, big)
   p.lastHitT = now()
   p.flashG:Stop(); p.flashG:Play()
   p.rimG:Stop(); p.rimG:Play()
+  if opts.damageStyle ~= "full" then return end
   if p.clips then p.sheenG:Stop(); p.sheen:Show(); p.sheenG:Play() end
   if big then p.shakeG:Stop(); p.shakeG:Play() end
 end
 
 local function spark(p)
+  if opts.damageStyle ~= "full" then return end   -- Simple and Off: no sparks
   p.sparkI = p.sparkI % SPARKS + 1
   local s = p.sparks[p.sparkI]
   s.g:Stop()
@@ -837,7 +846,7 @@ local function plainHealth(p, hp, hmax, reset)
   local old = p.hp
   p.hp = hp
   p.main:SetValue(hp)
-  if hp < old and not opts.damageFx then
+  if hp < old and opts.damageStyle == "off" then
     -- damage effect off: the bar just drops
     p.lastHitT = now()
     p.gh, p.draining = hp, false
@@ -872,7 +881,7 @@ local function secretHealth(p, hp, hmax, reset, unit)
   pcall(p.main.SetMinMaxValues, p.main, 0, hmax)
   pcall(p.ghost.SetMinMaxValues, p.ghost, 0, hmax)
   pcall(p.main.SetValue, p.main, hp)
-  if reset or not opts.damageFx then
+  if reset or opts.damageStyle == "off" then
     if not reset then p.lastHitT = now() end
     pcall(p.ghost.SetValue, p.ghost, hp)
     p.edge:Hide()
@@ -1437,11 +1446,32 @@ local function updateRange(p, unit)
 end
 
 ------------------------------------------------------------------ unit info
--- Bar color: red; with the reactionColors setting, yellow for neutral and
--- gray for tapped mobs.
+-- Class color of an enemy player (classColors setting); nil for mobs, or
+-- when the game hides the class.
+local function classColor(unit)
+  if not opts.classColors or not plain(UnitIsPlayer, unit) then return nil end
+  local ok, _, cls = pcall(UnitClass, unit)
+  if not ok or isSecret(cls) or type(cls) ~= "string" then return nil end
+  local c = RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
+  if not c then
+    local get = api("C_ClassColor.GetClassColor")
+    if get then
+      local okc, cc = pcall(get, cls)
+      if okc then c = cc end
+    end
+  end
+  if type(c) == "table" and type(c.r) == "number" and not isSecret(c.r) then return c.r, c.g, c.b end
+  return nil
+end
+
+-- Bar color: an enemy player's class color (classColors setting); else red,
+-- or with the reactionColors setting yellow for neutral and gray for tapped mobs.
 local function colorBar(p, unit)
   local r, g, b = 0.78, 0.19, 0.17
-  if opts.reactionColors then
+  local cr, cg, cb = classColor(unit)
+  if cr then
+    r, g, b = cr, cg, cb
+  elseif opts.reactionColors then
     if plain(UnitIsTapDenied, unit) then
       r, g, b = 0.5, 0.5, 0.5
     elseif plain(UnitReaction, unit, "player") == 4 then
@@ -1859,13 +1889,13 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.5.3 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.6.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, neutral/tapped colors %s; game menu entry %s"):format(
+  add(("settings: plate size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, neutral/tapped colors %s, class colors %s; game menu entry %s"):format(
     floor(opts.size * 100 + 0.5), opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
-    opts.hpText, opts.numFormat, opts.damageFx and "on" or "off", opts.deathFx and "on" or "off",
-    opts.debuffs and "on" or "off", opts.reactionColors and "on" or "off", tostring(gameMenu)))
+    opts.hpText, opts.numFormat, opts.damageStyle, opts.deathFx and "on" or "off",
+    opts.debuffs and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", tostring(gameMenu)))
   local t = UIParent:CreateTexture()
   add(("APIs: issecretvalue %s, GetNamePlateForUnit %s, C_Spell.IsSpellInRange %s, IsSpellInRange %s, CheckInteractDistance %s, IsPlayerSpell %s"):format(
     yesno(issecretvalue), yesno(api("C_NamePlate.GetNamePlateForUnit")), yesno(api("C_Spell.IsSpellInRange")),
@@ -2034,6 +2064,7 @@ local APPLY = {
   labelSize = function() eachPlate(function(p) p.pill:SetScale(opts.labelSize); p.pill2:SetScale(opts.labelSize) end) end,
   fade = function() eachPlate(function(p) if p.band == "out" or p.band == "far" then fadeTo(p, opts.fade) end end) end,
   reactionColors = function() eachPlate(function(p, unit) if unit then colorBar(p, unit) end end) end,
+  classColors = function() eachPlate(function(p, unit) if unit then colorBar(p, unit) end end) end,
   rangeShow = function() eachPlate(function(p) if not p.bandSecret and p.band ~= "init" then showBand(p) end end) end,
   rangeTargetOnly = function() eachPlate(function(p) if not p.bandSecret and p.band ~= "init" then showBand(p) end end) end,
   hpText = function() eachPlate(applyBarText) end,
@@ -2258,7 +2289,7 @@ end
 
 ------------------------------------------------------------------ slash command
 local function help()
-  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors")
+  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors, class colors")
   say("/hplates test - preview plate: hits, range bands, fade and death")
   say("/hplates test hidden - the same preview through the hidden-health code path")
   say("/hplates probe - window with what this client allows and recent notes; Ctrl+C copies it")
