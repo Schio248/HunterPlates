@@ -20,5 +20,6 @@ Press **Win+R**, type `shell:startup`, press Enter and delete **HunterPlates Upd
 
 ## More
 
+- [HunterPlates/PATCHNOTES.txt](HunterPlates/PATCHNOTES.txt): what changed in each update, in plain words.
 - [HunterPlates/GUIDE.txt](HunterPlates/GUIDE.txt): short guide for players.
 - [HunterPlates/README.md](HunterPlates/README.md): everything the addon does, its commands and its history.

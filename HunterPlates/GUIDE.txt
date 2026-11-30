@@ -22,6 +22,7 @@ Then:
 
 UPDATES
 -------
+What changed in each update: PATCHNOTES.txt (next to this file).
 With "Update HunterPlates.bat", new versions arrive by themselves.
 A new version loads when you log in, or when you type /reload.
 

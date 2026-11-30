@@ -1,0 +1,85 @@
+HunterPlates - patch notes
+==========================
+Newest first. After an update, log in again or type /reload in the game.
+All settings are in /hplates options (or Esc > Options > AddOns > HunterPlates).
+
+
+1.6.0
+-----
+New:
+- Damage effect has three choices: Full, Simple or Off.
+  Simple keeps the white flash and the silver part draining away,
+  without sparks, shine or shake.
+- Enemy players' bars show their class color (can be turned off).
+Note: if you had the damage effect turned off, it stays Off.
+
+
+1.5.3
+-----
+Changed:
+- Plates without a range color have no border now (it was black).
+
+
+1.5.2
+-----
+New:
+- "Range only on my target": only your target shows the range color.
+Fixed:
+- Debuff icons are now drawn on top of the bar instead of behind it.
+Note: the game doesn't let addons read debuffs in combat, so HunterPlates
+can't filter them (no "hide this skill" or "only my debuffs").
+
+
+1.5.1
+-----
+Fixed:
+- A thick border no longer covers the mob's name or the range label.
+
+
+1.5.0
+-----
+New:
+- Border thickness setting (1 to 6 pixels).
+
+
+1.4.0
+-----
+New:
+- Your debuffs on a mob show above its plate, with their timers
+  (the game's own icons). Can be turned off.
+
+
+1.3.1
+-----
+Fixed:
+- Plates looked faded even when the mob was in range. Now only plates
+  out of range fade.
+
+
+1.3.0
+-----
+New:
+- The range shows as the color of the border around the bar:
+  blue = Melee, red = Dead zone, green = Auto Shot range,
+  gray = Out of range. You can switch to a label or show both.
+- Many new settings: label size, how much far plates fade, which
+  numbers the bar shows (and 1,234 or 1.2k), damage and death effects
+  on or off, yellow and gray bars for neutral and tapped mobs.
+- HunterPlates is in the game's own Options > AddOns list.
+Changed:
+- All bars are red by default.
+- Plates out of range fade less (to 70% instead of 35%).
+- No chat messages any more, except when something goes wrong.
+Fixed:
+- The settings window's close button works, and typing
+  /hplates options again closes the window.
+
+
+1.1.4
+-----
+First version for everyone, installed with "Update HunterPlates.bat":
+- Health bar with HP and percent, a silver damage effect and a death
+  effect.
+- Range: Melee, Dead zone, Auto Shot range, Out of range.
+- Plate size setting.
+- Updates install themselves when you sign in to Windows.
