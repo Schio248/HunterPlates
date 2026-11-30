@@ -1,4 +1,4 @@
-# HunterPlates 1.3.1
+# HunterPlates 1.4.0
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -12,9 +12,10 @@ Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`).
 | Range (hunters only) | By default the bar's 2 px border takes the band's color: **Melee** blue, **Dead zone** red, **Auto Shot range** green, **Out of range** gray. Setting: border, label, or both. The label sits under the bar: the band's name in white on its color, 13-point text, 18 px tall at 100% (label size setting: 50–200%). |
 | Fade | Beyond Auto Shot range (35 yd) the plate fades to 70% (setting: 20–100%). The game's own dimming of its plates (not targeted, far, behind walls) does not reach HunterPlates' plates (since 1.3.1). |
 | Target | White 1 px rim around the target's bar, outside the border. |
+| Debuffs | Blizzard's own debuff icons stay visible where Blizzard puts them, above the plate: the game draws the icons and their timers (by default your own debuffs), hidden values included. Setting: on/off. |
 | Colors | All red. With the setting on: hostile red, neutral yellow, tapped gray. |
 
-HunterPlates hides everything Blizzard draws on an enemy plate (its whole UnitFrame, or every part of the plate if there is no UnitFrame), Blizzard's cast bar and debuff icons included. Hidden means fully transparent, including parts set to ignore their parent's transparency; if Blizzard changes a part's transparency, HunterPlates sets it back at once and checks again every frame. HunterPlates never calls Show or Hide on Blizzard's frames: that would run Blizzard's own scripts from addon code, which broke Blizzard's plates in 1.0.4. When the plate goes away, every part gets its original transparency back. Friendly plates are left to Blizzard.
+HunterPlates hides everything Blizzard draws on an enemy plate (its whole UnitFrame, or every part of the plate if there is no UnitFrame), Blizzard's cast bar included; Blizzard's debuff icons stay visible unless the Debuffs setting is off. Hidden means fully transparent, including parts set to ignore their parent's transparency; if Blizzard changes a part's transparency, HunterPlates sets it back at once and checks again every frame. HunterPlates never calls Show or Hide on Blizzard's frames: that would run Blizzard's own scripts from addon code, which broke Blizzard's plates in 1.0.4. When the plate goes away, every part gets its original transparency back. Friendly plates are left to Blizzard.
 
 ## Install
 
@@ -112,6 +113,7 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 | Number format | 12,345 / 12.3k | 12,345 | How the HP number is written: 12.3k, 1.5m. While the game hides health values, the client's own short format or a plain number is used. |
 | Silver damage effect | on / off | on | Off: the bar just drops; no flash, silver part, shine, shake or sparks. |
 | Death effect | on / off | on | Off: the plate just goes when the mob dies; no copy, no shards. |
+| Debuffs above the plate (Blizzard's icons) | on / off | on | On: Blizzard's debuff frame (the UnitFrame's `AurasFrame`) ignores its parent's transparency and stays visible; the rest of Blizzard's plate stays invisible. Its own setting is put back when the plate goes. Off: hidden with the rest. |
 | Neutral yellow, tapped gray (off: all red) | on / off | off | Off: every bar is red. On: neutral mobs yellow, mobs tapped by someone else gray. |
 
 If the saved file is missing or a value is broken, the default is used. More settings go in the same window: one row in the `OPTIONS` table at the top of `HunterPlates.lua`.
@@ -122,7 +124,8 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 
 - Exact yards (the API has none); the fade switches at the Auto Shot range edge.
 - Friendly plates, the personal resource bar, raid icons and threat colors are Blizzard's.
-- Cast bars and debuff icons on enemy plates: Blizzard's are hidden with the rest of its plate, and HunterPlates has none of its own.
+- Cast bars on enemy plates: Blizzard's are hidden with the rest of its plate, and HunterPlates has none of its own.
+- Debuff icons: Blizzard's own (see Debuffs); which debuffs, their look and their position are Blizzard's. They don't fade with the plate out of range.
 
 ## Tested
 
@@ -130,6 +133,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.2.0: 59 offline tests in a new, smaller harness (`tests/` next to the addon folder, not shipped): defaults and broken saved values for all 6 settings, the range label (under the bar, 13-point white text, background in the band's color, the name keeping the whole bar width), range bands at 40/30/20/6/3 yd, opacity 70 % by default and live at 40 % and 100 %, Reset, label size live and on new plates and its 50 % limit, the color checkbox on and off, the damage effect on and off (flash, silver part, drain, HP text), the death effect on and off (copy or none, also at plate removal, no chat note), the probe's settings line, the preview with the death effect on and off, settings after a reload. Not covered offline: hidden (secret) health with the damage effect off, and how the window and label look in the real client.
 - 1.3.0: 104 offline tests in that harness: the 1.2.0 ones plus range on the border by default (2 px, band colors, gray at 40 yd, the target rim outside it), Label and Border and label, the choice button text, `/hplates options` closing the open window, the close buttons of the options and probe windows, Bar text (number, %, none, both, also on new plates), Number format (123,456 / 123.5k / 1.5m / 12k / 999 / 1m), no kill notes or 'loaded' line in chat (but in the probe), the Options → AddOns entry and its button, a client without that API, the probe's debuff lines (plain and hidden fields, GetAuraDuration) and the in-combat debuff notes (at most every 2 s), broken saved choice values, the new settings after a reload. The fake client's close-button template does nothing by itself, like the real one did in game.
 - 1.3.1: 110 offline tests: the 1.3.0 ones plus the game dimming its plate to 50 % (HunterPlates' plate stays at 100 % in range and 70 % out of range; 1.3.0 gives 50 % and 35 %), plates back in the pool, and the probe's transparency lines.
+- 1.4.0: 127 offline tests: the 1.3.1 ones plus Blizzard's debuff frame visible by default while the rest of Blizzard's plate stays invisible, the checkbox off and on live, its own setting put back when the plate goes, a debuff frame that ignores its parent by itself (hidden with the setting off, shown with it on), 8 plates with hits and 4 kills leaving no debuff frame changed, the probe's debuff-frame line. On 1.3.1 the debuff frame is at 0 % in the same test. How the icons look and sit in the real game is not covered offline.
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -145,10 +149,13 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.1.4: not reported back from the game.
 - In game, 1.2.0: the options window's close button did not close it, and typing `/hplates options` again did not close it either.
 - In game, 1.3.0: the bars were still faded: HunterPlates' plate inherited the game's dimming of its plate frame. No debuffs shown (not built yet; 1.3.0 only collects the data for them).
-- 1.3.1: **not yet tested in game**.
+- In game, 1.3.0: no debuffs shown (1.3.0 drew none: Blizzard's debuff frame was invisible with the rest of its plate).
+- 1.3.1: not tested in game.
+- 1.4.0: **not yet tested in game**.
 
 ## Changes
 
+- **1.4.0:** Blizzard's debuff icons show above the plate (setting, on by default); `/hplates probe` shows the debuff frame's state.
 - **1.3.1:** HunterPlates' plates ignore the game's dimming of its plate frames; `/hplates probe` shows the game's plate transparency settings and the target plate's transparency.
 - **1.3.0:** range shown as the bar's border color by default (setting: border, label or both); settings for bar text (number and %, number, %, none) and number format (12,345 or 12.3k); chat shows only Lua errors (kill notes and the login line are in `/hplates probe` only); an entry in the game's Options → AddOns; the close buttons close their windows and `/hplates options` toggles; `/hplates probe` shows the target's debuffs as the client gives them, and in combat they go to its notes (for the debuff feature); the target's range answers are no longer logged to the notes.
 - **1.2.0:** settings for range label size, opacity out of range (default 70 %, was 35 %), damage effect on/off, death effect on/off, neutral/tapped colors (default off: all bars red); the range label is bigger, under the bar, white text on the band's color; the window has checkboxes.

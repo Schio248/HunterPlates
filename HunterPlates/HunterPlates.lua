@@ -1,4 +1,4 @@
--- HunterPlates 1.3.1 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.4.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -12,6 +12,8 @@
 --  * Settings (/hplates options, or the game's Options -> AddOns): plate size,
 --    where the range shows, range label size, opacity out of range, bar text,
 --    number format, damage effect, death effect, neutral/tapped colors.
+--  * Debuffs: Blizzard's own debuff icons (the game draws them and their
+--    timers) stay visible above the plate; setting.
 --  * Chat: only Lua errors. Everything else is in /hplates probe.
 --  * HP number on the left of the bar, percentage on the right.
 --
@@ -212,6 +214,7 @@ local OPTIONS = {
   { key = "numFormat", label = "Number format", default = "full", choices = { { "full", "12,345" }, { "short", "12.3k" } } },
   { key = "damageFx", label = "Silver damage effect", toggle = true, default = true },
   { key = "deathFx", label = "Death effect", toggle = true, default = true },
+  { key = "debuffs", label = "Debuffs above the plate (Blizzard's icons)", toggle = true, default = true },
   { key = "reactionColors", label = "Neutral yellow, tapped gray (off: all red)", toggle = true, default = false },
 }
 local opts = {}
@@ -335,14 +338,17 @@ local function hideRegion(r, list)
 end
 
 -- Parts below f that ignore their parent's alpha (alpha 0 on f does not reach them).
-local function hideAlphaIgnorers(f, list, depth)
+-- keep: a frame (Blizzard's debuff frame) left alone with everything in it.
+local function hideAlphaIgnorers(f, list, depth, keep)
   if depth > 6 then return end
   local ok, kids = pcall(function() return { f:GetChildren() } end)
   if ok then
     for _, k in ipairs(kids) do
-      local okI, ign = pcall(k.IsIgnoringParentAlpha, k)
-      if okI and not isSecret(ign) and ign then hideRegion(k, list) end
-      hideAlphaIgnorers(k, list, depth + 1)
+      if k ~= keep then
+        local okI, ign = pcall(k.IsIgnoringParentAlpha, k)
+        if okI and not isSecret(ign) and ign then hideRegion(k, list) end
+        hideAlphaIgnorers(k, list, depth + 1, keep)
+      end
     end
   end
   ok, kids = pcall(function() return { f:GetRegions() } end)
@@ -369,7 +375,44 @@ local function hideParts(plate, ours, list)
   if ok then for _, k in ipairs(kids) do hideRegion(k, list) end end
 end
 
+-- Blizzard's debuff icons: the UnitFrame's AurasFrame ignores its parent's
+-- transparency, so it stays visible while the rest of Blizzard's plate is
+-- invisible. The game draws the icons and their timers itself, hidden values
+-- included. Its own setting is put back when the plate goes.
+local auraShown = {}   -- unit -> { frame = AurasFrame, orig = its own IgnoreParentAlpha }
+
+local function aurasFrameOf(uf)
+  local af = type(uf) == "table" and uf.AurasFrame
+  if type(af) == "table" and af.SetIgnoreParentAlpha then return af end
+  return nil
+end
+
+local function showAuras(unit, uf)
+  local af = aurasFrameOf(uf)
+  if not af then return nil end
+  if not auraShown[unit] then
+    local ok, orig = pcall(af.IsIgnoringParentAlpha, af)
+    auraShown[unit] = { frame = af, orig = (ok and not isSecret(orig) and orig) and true or false }
+  end
+  if hiddenSet[af] then          -- hidden earlier (setting was off): make it visible again
+    hiddenSet[af] = nil
+    hookBusy = true
+    pcall(af.SetAlpha, af, origAlpha[af] or 1)
+    hookBusy = false
+  end
+  pcall(af.SetIgnoreParentAlpha, af, true)
+  return af
+end
+
+local function hideAuras(unit)
+  local a = auraShown[unit]
+  if not a then return end
+  auraShown[unit] = nil
+  pcall(a.frame.SetIgnoreParentAlpha, a.frame, a.orig)
+end
+
 local function restoreUnit(unit)
+  hideAuras(unit)
   local list = blizz[unit]
   if not list then return end
   blizz[unit] = nil
@@ -1396,7 +1439,8 @@ local function onAdded(unit)
   local uf = plate.UnitFrame
   if type(uf) == "table" and uf ~= p then
     hideRegion(uf, list)
-    hideAlphaIgnorers(uf, list, 1)
+    local keep = opts.debuffs and showAuras(unit, uf) or nil
+    hideAlphaIgnorers(uf, list, 1, keep)
   else
     hideParts(plate, p, list)
   end
@@ -1746,13 +1790,13 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.3.1 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.4.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%%, range on %s, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, neutral/tapped colors %s; game menu entry %s"):format(
+  add(("settings: plate size %d%%, range on %s, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, neutral/tapped colors %s; game menu entry %s"):format(
     floor(opts.size * 100 + 0.5), opts.rangeShow, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
     opts.hpText, opts.numFormat, opts.damageFx and "on" or "off", opts.deathFx and "on" or "off",
-    opts.reactionColors and "on" or "off", tostring(gameMenu)))
+    opts.debuffs and "on" or "off", opts.reactionColors and "on" or "off", tostring(gameMenu)))
   local t = UIParent:CreateTexture()
   add(("APIs: issecretvalue %s, GetNamePlateForUnit %s, C_Spell.IsSpellInRange %s, IsSpellInRange %s, CheckInteractDistance %s, IsPlayerSpell %s"):format(
     yesno(issecretvalue), yesno(api("C_NamePlate.GetNamePlateForUnit")), yesno(api("C_Spell.IsSpellInRange")),
@@ -1818,8 +1862,15 @@ local function probe()
       end
       add(("Blizzard parts hidden by HunterPlates (all plates): %d, still showing: %d; target plate has %d child frames"):format(hidden, still, nk))
       local af = uf and uf.AurasFrame
-      add(("Blizzard's debuff frame on the target plate: AurasFrame %s, shown parts %d"):format(yesno(type(af) == "table"),
-        type(af) == "table" and countShown(af, 3) or 0))
+      local okIA, ignA = false, nil
+      local okAA, alA = false, nil
+      if type(af) == "table" then
+        okIA, ignA = pcall(af.IsIgnoringParentAlpha, af)
+        okAA, alA = pcall(af.GetAlpha, af)
+      end
+      add(("Blizzard's debuff frame on the target plate: AurasFrame %s, shown parts %d, ignores its parent's transparency %s, alpha %s"):format(
+        yesno(type(af) == "table"), type(af) == "table" and countShown(af, 3) or 0,
+        (okIA and not isSecret(ignA)) and yesno(ignA) or "?", (okAA and not isSecret(alA)) and ("%.2f"):format(alA) or "?"))
       local okA, ba = pcall(plate.GetAlpha, plate)
       local ourT = ptok and active[ptok]
       local okI, ign = false, nil
@@ -1883,6 +1934,21 @@ local APPLY = {
   reactionColors = function() eachPlate(function(p, unit) if unit then colorBar(p, unit) end end) end,
   rangeShow = function() eachPlate(function(p) if not p.bandSecret and p.band ~= "init" then showBand(p) end end) end,
   hpText = function() eachPlate(applyBarText) end,
+  debuffs = function()
+    for unit, p in pairs(active) do
+      local ok, err = pcall(function()
+        local uf = p.plateFrame and p.plateFrame.UnitFrame
+        if p.hideAll or type(uf) ~= "table" then return end
+        if opts.debuffs then
+          showAuras(unit, uf)
+        else
+          hideAuras(unit)
+          if blizz[unit] then hideAlphaIgnorers(uf, blizz[unit], 1) end   -- hide it again if it ignores its parent by itself
+        end
+      end)
+      if not ok then reportError("applying a setting", err) end
+    end
+  end,
   numFormat = function() eachPlate(function(p) if not p.secret and p.hp and p.hmax then setText(p, p.hp, p.hmax) end end) end,
 }
 
@@ -2086,7 +2152,7 @@ end
 
 ------------------------------------------------------------------ slash command
 local function help()
-  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, opacity, bar text, effects, colors")
+  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, opacity, bar text, effects, debuffs, colors")
   say("/hplates test - preview plate: hits, range bands, fade and death")
   say("/hplates test hidden - the same preview through the hidden-health code path")
   say("/hplates probe - window with what this client allows and recent notes; Ctrl+C copies it")

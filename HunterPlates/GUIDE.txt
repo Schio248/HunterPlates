@@ -1,4 +1,4 @@
-HunterPlates 1.3.1 - quick guide
+HunterPlates 1.4.0 - quick guide
 ================================
 Enemy nameplates for hunters on WoW: Forever.
 
@@ -37,6 +37,8 @@ WHAT YOU SEE ON AN ENEMY PLATE
   into a skull and the plate fades away.
   (Both effects can be turned off in /hplates options.)
 - Your target has a white rim around its bar.
+- Your debuffs on the mob show above the plate, with their timers
+  (the game's own icons; can be turned off in /hplates options).
 - Bars are red. In /hplates options you can turn on yellow for neutral
   mobs and gray for mobs tapped by someone else.
 
@@ -64,7 +66,7 @@ COMMANDS
 --------
   /hplates options    opens or closes the settings (also in the game's
                       Options -> AddOns -> HunterPlates): sizes, where
-                      the range shows, fading, bar numbers, effects,
+                      the range shows, fading, bar numbers, effects, debuffs,
                       bar colors
   /hplates test       preview plate in the middle of the screen;
                       type it again to stop
