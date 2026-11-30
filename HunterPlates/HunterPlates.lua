@@ -1,4 +1,4 @@
--- HunterPlates 1.5.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.5.1 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -639,6 +639,8 @@ local function fixLevels(p)
 end
 
 -- Border thickness (borderSize setting); the target rim sits 1 px outside it.
+-- The name row above and the range label below keep 1 px clear of the rim
+-- (up to 1.5.0 they sat at a fixed 3 / 4 px, so a thick border covered them).
 local function applyBorder(p)
   local s = opts.borderSize
   p.border:ClearAllPoints()
@@ -647,6 +649,15 @@ local function applyBorder(p)
   p.targetRim:ClearAllPoints()
   p.targetRim:SetPoint("TOPLEFT", p.bar, "TOPLEFT", -s - 1, s + 1)
   p.targetRim:SetPoint("BOTTOMRIGHT", p.bar, "BOTTOMRIGHT", s + 1, -s - 1)
+  local gap = s + 2
+  p.level:ClearAllPoints()
+  p.level:SetPoint("BOTTOMLEFT", p.bar, "TOPLEFT", 0, gap)
+  p.skull:ClearAllPoints()
+  p.skull:SetPoint("BOTTOMLEFT", p.bar, "TOPLEFT", 0, gap - 1)
+  for _, f in ipairs({ p.pill, p.pill2 }) do
+    f:ClearAllPoints()
+    f:SetPoint("TOP", p.bar, "BOTTOM", 0, -gap)
+  end
 end
 
 local function acquire()
@@ -1805,7 +1816,7 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.5.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.5.1 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
   add(("settings: plate size %d%%, range on %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, neutral/tapped colors %s; game menu entry %s"):format(
