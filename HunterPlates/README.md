@@ -1,4 +1,4 @@
-# HunterPlates 1.5.2
+# HunterPlates 1.5.3
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -9,9 +9,9 @@ Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`).
 | Damage | (Setting: on/off.) The health bar drops at once. The lost part flashes white (0.08 s), fades to metallic silver (0.22 s), a shine sweeps across it, then after 0.35 s it drains down over 0.45 s with a bright edge and sparks. Quick hits merge into one silver part. Hits of 15% max health or more shake the bar for 0.18 s. |
 | Death | (Setting: on/off; off: the plate just goes.) The last silver part drains, the whole bar flashes white, 18 silver shards burst out and fall, the level turns into a skull, and the plate sinks 8 px and fades out over 0.6 s. |
 | HP text | Current health on the left of the bar (`1,234`), percentage on the right (`82%`). |
-| Range (hunters only) | By default the bar's border (2 px, setting: 1–6 px) takes the band's color: **Melee** blue, **Dead zone** red, **Auto Shot range** green, **Out of range** gray. Setting: border, label, or both. The label sits under the bar: the band's name in white on its color, 13-point text, 18 px tall at 100% (label size setting: 50–200%). |
+| Range (hunters only) | By default the bar's border (2 px, setting: 1–6 px) takes the band's color: **Melee** blue, **Dead zone** red, **Auto Shot range** green, **Out of range** gray. Setting: border, label, or both. Without a range to show (label only, other plates with "Range only on my target", non-hunters) there is no border (up to 1.5.2 it was black). The label sits under the bar: the band's name in white on its color, 13-point text, 18 px tall at 100% (label size setting: 50–200%). |
 | Fade | Beyond Auto Shot range (35 yd) the plate fades to 70% (setting: 20–100%). The game's own dimming of its plates (not targeted, far, behind walls) does not reach HunterPlates' plates (since 1.3.1). |
-| Target | White 1 px rim around the target's bar, outside the border. |
+| Target | White 1 px rim around the target's bar: outside the border, or right around the bar when there is no border. |
 | Debuffs | Blizzard's own debuff icons stay visible where Blizzard puts them, drawn above HunterPlates' plate (since 1.5.2; before, the bar covered them): the game draws the icons and their timers (by default your own debuffs), hidden values included. Setting: on/off. |
 | Colors | All red. With the setting on: hostile red, neutral yellow, tapped gray. |
 
@@ -107,7 +107,7 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 |---|---|---|---|
 | Plate size | 50–200 % | 100 % | Scales the whole HunterPlates plate: bar, HP number and %, name, level, range label. The death copy and `/hplates test` use the same size. At 100 % the bar is 150 × 16 px. |
 | Range shows on | Border / Label / Border and label | Border | Where the range band shows: the bar's border color, the label under the bar, or both. |
-| Range only on my target | on / off | off | On: only your target's plate shows the range (border color and label); other plates keep a black border. Fading out of range still applies to all plates. |
+| Range only on my target | on / off | off | On: only your target's plate shows the range (border color and label); other plates have no border. Fading out of range still applies to all plates. |
 | Border thickness | 1–6 px, 1 px steps | 2 px | Thickness of the border around the bar (at 100 % plate size); the target's white rim stays 1 px outside it, and the name row above and the range label below keep 1 px clear of the rim. |
 | Range label size | 50–200 % | 100 % | Scales the range label under the bar (on top of the plate size). |
 | Opacity out of range | 20–100 % | 70 % | How visible a plate stays beyond Auto Shot range. 100 % turns the fading off. |
@@ -139,6 +139,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.5.0: 137 offline tests: the 1.4.0 ones plus border thickness (default 2 px, 5 px live with the target rim outside it, new plates, the 1 px and 6 px limits, Reset, after a reload).
 - 1.5.1: 139 offline tests: plus the name row and label positions at 2 px and 6 px borders (1.5.0 fails both).
 - 1.5.2: 149 offline tests: plus the debuff frame drawn 12 levels above the plate, raised again when the game resets it, its own level back when the setting is off or the plate goes; Range only on my target (other plates black, the target keeps its color and label, the color moves with a new target, fading still on other plates, off again); no debuff reads in combat; the probe's debuff-frame geometry line.
+- 1.5.3: 150 offline tests: the black-border checks now expect no border (label mode, other plates with Range only on my target, after a reload, plates back in the pool), plus the target rim's position with and without a border. 1.5.2 fails 7 of them.
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -160,10 +161,12 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - In game, 1.4.0/1.5.0: the debuff icons were partly covered by the bar, and the bar covered the name partly.
 - In game, 1.5.0 probe (build 71139, in combat): every debuff read failed with `Auras cannot be accessed when secret while tainted by 'HunterPlates'`.
 - 1.5.1: not reported back yet.
-- 1.5.2: **not yet tested in game**.
+- In game, 1.5.2: the black border on plates without a range color was not wanted.
+- 1.5.3: **not yet tested in game**.
 
 ## Changes
 
+- **1.5.3:** no border where it was black (no range to show); the target rim moves in to the bar then.
 - **1.5.2:** Blizzard's debuff icons are drawn above HunterPlates' plate (the bar covered them); setting "Range only on my target"; no debuff reads in combat any more (the game blocks them); `/hplates probe` shows the debuff frame's size and anchor.
 - **1.5.1:** the name row and the range label move with the border thickness (a border of 3 px or more covered the name, which sat at a fixed 3 px).
 - **1.5.0:** Border thickness setting (1–6 px, default 2).

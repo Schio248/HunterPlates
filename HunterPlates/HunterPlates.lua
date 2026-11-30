@@ -1,4 +1,4 @@
--- HunterPlates 1.5.2 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.5.3 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -498,10 +498,11 @@ local function newPlate()
   p.targetRim:SetPoint("TOPLEFT", bar, "TOPLEFT", -3, 3)
   p.targetRim:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 3, -3)
   p.targetRim:Hide()
-  -- border, 2 px: black, or the range band's color (rangeShow setting)
+  -- border: the range band's color, or no border at all (since 1.5.3; it was black)
   p.border = solid(bar, "BACKGROUND", -1, 0, 0, 0, 1)
   p.border:SetPoint("TOPLEFT", bar, "TOPLEFT", -2, 2)
   p.border:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 2, -2)
+  p.border:Hide()
   p.rim = solid(bar, "BACKGROUND", 0, 1, 1, 1, 1)
   p.rim:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
   p.rim:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
@@ -665,6 +666,15 @@ local function fixLevels(p)
   p.fx:SetFrameLevel(L + 9)
 end
 
+-- The target's white rim: 1 px outside the border, or right around the bar
+-- when there is no border.
+local function placeRim(p)
+  local s = p.borderOn and opts.borderSize or 0
+  p.targetRim:ClearAllPoints()
+  p.targetRim:SetPoint("TOPLEFT", p.bar, "TOPLEFT", -s - 1, s + 1)
+  p.targetRim:SetPoint("BOTTOMRIGHT", p.bar, "BOTTOMRIGHT", s + 1, -s - 1)
+end
+
 -- Border thickness (borderSize setting); the target rim sits 1 px outside it.
 -- The name row above and the range label below keep 1 px clear of the rim
 -- (up to 1.5.0 they sat at a fixed 3 / 4 px, so a thick border covered them).
@@ -673,9 +683,7 @@ local function applyBorder(p)
   p.border:ClearAllPoints()
   p.border:SetPoint("TOPLEFT", p.bar, "TOPLEFT", -s, s)
   p.border:SetPoint("BOTTOMRIGHT", p.bar, "BOTTOMRIGHT", s, -s)
-  p.targetRim:ClearAllPoints()
-  p.targetRim:SetPoint("TOPLEFT", p.bar, "TOPLEFT", -s - 1, s + 1)
-  p.targetRim:SetPoint("BOTTOMRIGHT", p.bar, "BOTTOMRIGHT", s + 1, -s - 1)
+  placeRim(p)
   local gap = s + 2
   p.level:ClearAllPoints()
   p.level:SetPoint("BOTTOMLEFT", p.bar, "TOPLEFT", 0, gap)
@@ -724,7 +732,8 @@ release = function(p)
   p.pill:Hide()
   p.pill2:Hide()
   p.targetRim:Hide()
-  p.border:SetVertexColor(0, 0, 0, 1)
+  p.border:Hide()
+  p.borderOn = false
   p.name:SetTextColor(1, 1, 1)
   p.unit, p.dying, p.demo, p.secret, p.attackable = nil, nil, nil, nil, nil
   p.hp, p.gh, p.hmax, p.draining, p.onDrained, p.sparkUntil = nil, nil, nil, nil, nil, nil
@@ -1015,6 +1024,9 @@ local function makeCopy(p)
   applyBarText(c)
   applyBorder(c)
   c.border:SetVertexColor(p.border:GetVertexColor())
+  if p.border:IsShown() then c.border:Show() else c.border:Hide() end
+  c.borderOn = p.borderOn
+  placeRim(c)
   c.level:SetText(p.level:GetText() or "")
   c.level:SetTextColor(p.level:GetTextColor())
   c.name:SetTextColor(1, 1, 1)
@@ -1310,10 +1322,20 @@ local function fadeTo(p, a)
   end
 end
 
+-- The border shows the band's color; with no band to show there is no border.
 local function borderColor(p, band)
   local b = band and BANDS[band]
-  if b and opts.rangeShow ~= "label" then p.border:SetVertexColor(b.r, b.g, b.b, 1)
-  else p.border:SetVertexColor(0, 0, 0, 1) end
+  local on = (b and opts.rangeShow ~= "label") and true or false
+  if on then
+    p.border:SetVertexColor(b.r, b.g, b.b, 1)
+    p.border:Show()
+  else
+    p.border:Hide()
+  end
+  if p.borderOn ~= on then
+    p.borderOn = on
+    placeRim(p)
+  end
 end
 
 -- Show p.band on the border and/or the label (rangeShow setting); with
@@ -1837,7 +1859,7 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.5.2 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.5.3 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
   add(("settings: plate size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, neutral/tapped colors %s; game menu entry %s"):format(
