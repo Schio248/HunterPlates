@@ -1,4 +1,4 @@
--- HunterPlates 1.1.4 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.3.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -7,7 +7,12 @@
 --    Hits of 15% max health or more shake the bar.
 --  * Death: the bar flashes white, bursts into silver shards and fades out.
 --  * Range (hunters): Melee / Dead zone / Auto Shot range / Out of range, from
---    spell range checks. The plate fades to 35% beyond Auto Shot range (35 yd).
+--    spell range checks, as the bar's border color and/or a label under the
+--    bar (setting). Beyond Auto Shot range (35 yd) the plate fades to 70%.
+--  * Settings (/hplates options, or the game's Options -> AddOns): plate size,
+--    where the range shows, range label size, opacity out of range, bar text,
+--    number format, damage effect, death effect, neutral/tapped colors.
+--  * Chat: only Lua errors. Everything else is in /hplates probe.
 --  * HP number on the left of the bar, percentage on the right.
 --
 -- Forever has retail's "secret values": in combat the client may hide health
@@ -28,7 +33,6 @@ local BAR_W, BAR_H, NAME_H = 150, 16, 14
 local FONT = "Fonts\\FRIZQT__.TTF"
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local SKULL = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull"
-local FADE_ALPHA = 0.35        -- plate alpha beyond Auto Shot range
 local FADE_TIME = 0.3          -- seconds for the fade
 local HOLD = 0.35              -- the silver part waits this long ...
 local DRAIN = 0.45             -- ... then drains down over this long
@@ -36,6 +40,7 @@ local SHAKE_FRACTION = 0.15    -- hits of this share of max health shake the bar
 local SPARK_EVERY = 0.03       -- seconds between sparks while draining
 local SPARKS, SHARDS = 12, 18
 local RANGE_TICK = 0.1         -- seconds between range checks
+local PILL_H, PILL_FONT = 18, 13  -- range label height and text size at 100%
 
 -- Spell IDs (classic ranks 1); names are looked up in the client's language.
 -- Each spell is checked by its highest known rank ID and by name. Measured in
@@ -194,9 +199,20 @@ local active = {}     -- nameplate unit token -> our plate
 local blizz = {}      -- unit token -> Blizzard regions we made invisible
 local ticking = {}    -- plates that need the per-frame update
 -- Settings, saved account-wide in HunterPlatesDB. To add a setting, add a row
--- here; the options window builds one slider per row.
+-- here; the options window builds a slider per number row, a checkbox per
+-- toggle row and a button that steps through the choices per choices row.
 local OPTIONS = {
   { key = "size", label = "Plate size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  { key = "rangeShow", label = "Range shows on", default = "border",
+    choices = { { "border", "Border" }, { "label", "Label" }, { "both", "Border and label" } } },
+  { key = "labelSize", label = "Range label size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  { key = "fade", label = "Opacity out of range", min = 0.2, max = 1.0, step = 0.05, default = 0.7, percent = true },
+  { key = "hpText", label = "Bar text", default = "both",
+    choices = { { "both", "Number and %" }, { "number", "Number" }, { "percent", "%" }, { "none", "None" } } },
+  { key = "numFormat", label = "Number format", default = "full", choices = { { "full", "12,345" }, { "short", "12.3k" } } },
+  { key = "damageFx", label = "Silver damage effect", toggle = true, default = true },
+  { key = "deathFx", label = "Death effect", toggle = true, default = true },
+  { key = "reactionColors", label = "Neutral yellow, tapped gray (off: all red)", toggle = true, default = false },
 }
 local opts = {}
 for _, o in ipairs(OPTIONS) do opts[o.key] = o.default end
@@ -210,8 +226,16 @@ local function loadOptions()
   end
   for _, o in ipairs(OPTIONS) do
     local v = db[o.key]
-    if type(v) ~= "number" or v ~= v then v = o.default end
-    v = mmin(o.max, mmax(o.min, v))
+    if o.toggle then
+      if type(v) ~= "boolean" then v = o.default end
+    elseif o.choices then
+      local known = false
+      for _, c in ipairs(o.choices) do if v == c[1] then known = true end end
+      if not known then v = o.default end
+    else
+      if type(v) ~= "number" or v ~= v then v = o.default end
+      v = mmin(o.max, mmax(o.min, v))
+    end
     opts[o.key], db[o.key] = v, v
   end
 end
@@ -222,6 +246,7 @@ local function setOption(key, v)
   HunterPlatesDB[key] = v
 end
 
+local registerGameMenu, gameMenu  -- set in the options section
 local pool, copyPool = {}, {}   -- live plate frames / death copies
 local copyOn = {}               -- Blizzard base plate -> death copy pinned to it
 local copiesOut, errorsSeen = 0, 0
@@ -242,8 +267,6 @@ local function diag(msg)
   if #diagLog > 80 then table.remove(diagLog, 1) end
 end
 
--- The first 3 kill notes per session also go to chat, so they can be read out
--- without the probe window.
 -- Lua errors: noted for the probe; the first 3 per session also go to chat.
 local errorsLeft = 3
 reportError = function(where, err)
@@ -256,14 +279,9 @@ reportError = function(where, err)
   end
 end
 
-local reportsLeft = 3
-local function report(msg)
-  diag(msg)
-  if reportsLeft > 0 then
-    reportsLeft = reportsLeft - 1
-    say(msg .. (reportsLeft == 0 and ". (Last chat note until /reload; /hplates probe lists all.)" or "."))
-  end
-end
+-- Notes on kills and removed plates: /hplates probe lists them. Up to 1.2.0
+-- the first 3 per session also went to chat; since 1.3.0 only Lua errors do.
+local function report(msg) diag(msg) end
 
 local function isPlateUnit(unit)
   return type(unit) == "string" and not isSecret(unit) and unit:match("^nameplate%d+$") ~= nil
@@ -365,26 +383,27 @@ local function restoreUnit(unit)
 end
 
 ------------------------------------------------------------------ plate frame
+-- The range label: the band's name in white on the band's color, under the
+-- bar. Its size is the labelSize setting (SetScale).
 local function makePill(parent)
   local f = CreateFrame("Frame", nil, parent)
-  f:SetSize(60, 12)
-  f.bg = solid(f, "BACKGROUND", 0, 0, 0, 0, 0.55)
+  f:SetSize(60, PILL_H)
+  f.edge = solid(f, "BACKGROUND", 0, 0, 0, 0, 0.9)
+  f.edge:SetPoint("TOPLEFT", f, "TOPLEFT", -1, 1)
+  f.edge:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 1, -1)
+  f.bg = solid(f, "BACKGROUND", 1, 1, 1, 1, 1)
   f.bg:SetAllPoints(f)
-  f.dot = solid(f, "ARTWORK", 0, 1, 1, 1, 1)
-  f.dot:SetSize(6, 6)
-  f.dot:SetPoint("LEFT", f, "LEFT", 4, 0)
-  f.label = font(f, 9)
-  f.label:SetPoint("LEFT", f.dot, "RIGHT", 4, 0)
-  f.label:SetTextColor(0.84, 0.85, 0.87)
+  f.label = font(f, PILL_FONT)
+  f.label:SetPoint("CENTER", f, "CENTER", 0, 0)
   f:Hide()
   return f
 end
 
 local function setPill(f, band)
   local b = BANDS[band]
-  f.dot:SetVertexColor(b.r, b.g, b.b, 1)
+  f.bg:SetVertexColor(b.r * 0.8, b.g * 0.8, b.b * 0.8, 0.95)
   f.label:SetText(b.label)
-  f:SetWidth(floor(f.label:GetStringWidth() + 16.5))
+  f:SetWidth(floor(f.label:GetStringWidth() + 14.5))
 end
 
 local function newPlate()
@@ -405,12 +424,13 @@ local function newPlate()
   bar:SetPoint("BOTTOM", body, "BOTTOM", 0, 0)
   p.bar = bar
   p.targetRim = solid(bar, "BACKGROUND", -2, 1, 1, 1, 0.85)
-  p.targetRim:SetPoint("TOPLEFT", bar, "TOPLEFT", -2, 2)
-  p.targetRim:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 2, -2)
+  p.targetRim:SetPoint("TOPLEFT", bar, "TOPLEFT", -3, 3)
+  p.targetRim:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 3, -3)
   p.targetRim:Hide()
+  -- border, 2 px: black, or the range band's color (rangeShow setting)
   p.border = solid(bar, "BACKGROUND", -1, 0, 0, 0, 1)
-  p.border:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
-  p.border:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
+  p.border:SetPoint("TOPLEFT", bar, "TOPLEFT", -2, 2)
+  p.border:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 2, -2)
   p.rim = solid(bar, "BACKGROUND", 0, 1, 1, 1, 1)
   p.rim:SetPoint("TOPLEFT", bar, "TOPLEFT", -1, 1)
   p.rim:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 1, -1)
@@ -499,11 +519,11 @@ local function newPlate()
   p.name:SetJustifyH("LEFT")
   if p.name.SetWordWrap then p.name:SetWordWrap(false) end
   p.pill = makePill(body)
-  p.pill:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 2)
+  p.pill:SetPoint("TOP", bar, "BOTTOM", 0, -4)
   p.pill2 = makePill(body)
-  p.pill2:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 2)
+  p.pill2:SetPoint("TOP", bar, "BOTTOM", 0, -4)
   p.dbg = font(body, 9)
-  p.dbg:SetPoint("TOP", bar, "BOTTOM", 0, -3)
+  p.dbg:SetPoint("TOP", p.pill, "BOTTOM", 0, -3)
   p.dbg:SetTextColor(1, 0.9, 0.4)
   p.dbg:Hide()
 
@@ -610,6 +630,7 @@ release = function(p)
   p.pill:Hide()
   p.pill2:Hide()
   p.targetRim:Hide()
+  p.border:SetVertexColor(0, 0, 0, 1)
   p.name:SetTextColor(1, 1, 1)
   p.unit, p.dying, p.demo, p.secret, p.attackable = nil, nil, nil, nil, nil
   p.hp, p.gh, p.hmax, p.draining, p.onDrained, p.sparkUntil = nil, nil, nil, nil, nil, nil
@@ -627,15 +648,30 @@ end
 
 local function layoutName(p)
   local lw = p.level:IsShown() and (p.level:GetStringWidth() + 3) or 15
-  local pw = 0
-  if p.pill:IsShown() then pw = p.pill:GetWidth() + 4 end
-  if p.pill2:IsShown() then pw = mmax(pw, p.pill2:GetWidth() + 4) end
-  p.name:SetWidth(mmax(20, BAR_W - lw - pw))
+  p.name:SetWidth(mmax(20, BAR_W - lw))
 end
 
 ------------------------------------------------------------------ health
+-- 12,345 or 12.3k (numFormat setting).
+local function fmtNum(n)
+  if opts.numFormat == "short" then
+    local a = math.abs(n)
+    if a >= 999950 then return (("%.1fm"):format(n / 1e6):gsub("%.0m$", "m")) end
+    if a >= 1000 then return (("%.1fk"):format(n / 1e3):gsub("%.0k$", "k")) end
+    return tostring(floor(n + 0.5))
+  end
+  return commas(n)
+end
+
+-- Which numbers the bar shows (hpText setting).
+local function applyBarText(p)
+  local m = opts.hpText
+  if m == "both" or m == "number" then p.hpText:Show() else p.hpText:Hide() end
+  if m == "both" or m == "percent" then p.pctText:Show() else p.pctText:Hide() end
+end
+
 local function setText(p, hp, hmax)
-  p.hpText:SetText(commas(hp))
+  p.hpText:SetText(fmtNum(hp))
   local pct = 0
   if hp > 0 and hmax > 0 then pct = mmax(1, floor(hp * 100 / hmax + 1e-9)) end
   p.pctText:SetText(pct .. "%")
@@ -644,8 +680,10 @@ end
 -- Secret health: hand the values to the client, no arithmetic.
 local function secretText(p, hp, unit)
   local ok = false
-  if AbbreviateNumbers then ok = pcall(function() p.hpText:SetText(AbbreviateNumbers(hp)) end) end
+  local short = opts.numFormat == "short" and AbbreviateNumbers
+  if short then ok = pcall(function() p.hpText:SetText(AbbreviateNumbers(hp)) end) end
   if not ok then ok = pcall(p.hpText.SetFormattedText, p.hpText, "%d", hp) end
+  if not ok and AbbreviateNumbers then ok = pcall(function() p.hpText:SetText(AbbreviateNumbers(hp)) end) end
   if not ok then ok = pcall(p.hpText.SetText, p.hpText, hp) end
   if not ok then p.hpText:SetText("") end
   ok = false
@@ -696,7 +734,13 @@ local function plainHealth(p, hp, hmax, reset)
   local old = p.hp
   p.hp = hp
   p.main:SetValue(hp)
-  if hp < old then
+  if hp < old and not opts.damageFx then
+    -- damage effect off: the bar just drops
+    p.lastHitT = now()
+    p.gh, p.draining = hp, false
+    p.ghost:SetValue(hp)
+    p.edge:Hide()
+  elseif hp < old then
     if p.gh < old then p.gh = old end
     hitFx(p, old - hp >= hmax * SHAKE_FRACTION)
     p.holdUntil = now() + HOLD
@@ -725,7 +769,8 @@ local function secretHealth(p, hp, hmax, reset, unit)
   pcall(p.main.SetMinMaxValues, p.main, 0, hmax)
   pcall(p.ghost.SetMinMaxValues, p.ghost, 0, hmax)
   pcall(p.main.SetValue, p.main, hp)
-  if reset then
+  if reset or not opts.damageFx then
+    if not reset then p.lastHitT = now() end
     pcall(p.ghost.SetValue, p.ghost, hp)
     p.edge:Hide()
   else
@@ -754,7 +799,7 @@ end
 local function tick(p, t, elapsed)
   local busy = false
   if p.alpha ~= p.targetAlpha then
-    local step = elapsed / FADE_TIME * (1 - FADE_ALPHA)
+    local step = elapsed / FADE_TIME * 0.65
     if p.alpha < p.targetAlpha then p.alpha = mmin(p.targetAlpha, p.alpha + step)
     else p.alpha = mmax(p.targetAlpha, p.alpha - step) end
     p:SetAlpha(p.alpha)
@@ -873,6 +918,8 @@ local function makeCopy(p)
   copyText(p.name, c.name)
   copyText(p.hpText, c.hpText)
   copyText(p.pctText, c.pctText)
+  applyBarText(c)
+  c.border:SetVertexColor(p.border:GetVertexColor())
   c.level:SetText(p.level:GetText() or "")
   c.level:SetTextColor(p.level:GetTextColor())
   c.name:SetTextColor(1, 1, 1)
@@ -1057,6 +1104,7 @@ end
 local function startDeath(p, unit, why)
   if p.dying then return end
   if unit then active[unit] = nil end
+  if not opts.deathFx then release(p) return end   -- death effect off: the plate just goes
   if p.demo then runDeath(p, why, true) return end
   local c = spawnCopy(p)
   if not c then
@@ -1167,19 +1215,32 @@ local function fadeTo(p, a)
   end
 end
 
-local function setBand(p, band)
-  if p.band == band and not p.bandSecret then return end
-  p.band, p.bandSecret = band, false
+local function borderColor(p, band)
+  local b = band and BANDS[band]
+  if b and opts.rangeShow ~= "label" then p.border:SetVertexColor(b.r, b.g, b.b, 1)
+  else p.border:SetVertexColor(0, 0, 0, 1) end
+end
+
+-- Show p.band on the border and/or the label (rangeShow setting).
+local function showBand(p)
+  local band = p.band
   p.pill2:Hide()
-  if band then
+  if band and opts.rangeShow ~= "border" then
     setPill(p.pill, band)
     p.pill:SetAlpha(1)
     p.pill:Show()
   else
     p.pill:Hide()
   end
+  borderColor(p, band)
   layoutName(p)
-  fadeTo(p, (band == "out" or band == "far") and FADE_ALPHA or 1)
+end
+
+local function setBand(p, band)
+  if p.band == band and not p.bandSecret then return end
+  p.band, p.bandSecret = band, false
+  showBand(p)
+  fadeTo(p, (band == "out" or band == "far") and opts.fade or 1)
 end
 
 -- Range result hidden by the client: show "Auto Shot range" or "Can't shoot"
@@ -1195,6 +1256,7 @@ local function secretBand(p, value)
   end
   if not p.bandSecret then
     p.band, p.bandSecret = nil, true
+    borderColor(p, nil)   -- a hidden answer can't color the border: the label shows it
     setPill(f1, "shoot")
     setPill(f2, "noshot")
     f1:Show(); f2:Show()
@@ -1209,29 +1271,6 @@ end
 local function yn(v)
   if v == "secret" then return "hidden" elseif v == true then return "yes" elseif v == false then return "no" end
   return "-"
-end
-
--- Every 0.5 s: the target's raw answers from every check; a changed set goes to the notes.
-local lastSig, lastSigT = nil, 0
-local function logTarget(unit)
-  local t = now()
-  if t - lastSigT < 0.5 or not candSets then return end
-  lastSigT = t
-  local parts = {}
-  for _, tk in ipairs({ "target", "plate" }) do
-    for _, kind in ipairs({ "melee", "shoot" }) do
-      for _, c in ipairs(candSets[tk][kind]) do
-        parts[#parts + 1] = c.key .. " " .. yn((evalCand(c, tk == "target" and "target" or unit)))
-      end
-    end
-  end
-  parts[#parts + 1] = "10yd " .. yn((plain(CheckInteractDistance, "target", 3)))
-  parts[#parts + 1] = "28yd " .. yn((plain(CheckInteractDistance, "target", 4)))
-  local sig = table.concat(parts, ", ")
-  if sig ~= lastSig then
-    lastSig = sig
-    diag("target answers: " .. sig)
-  end
 end
 
 local function updateRange(p, unit)
@@ -1252,7 +1291,6 @@ local function updateRange(p, unit)
   if debugOn then
     p.dbg:SetText(("melee %s   shot %s   10yd %s   28yd %s"):format(yn(m), yn(s), yn(near), yn(i4)))
   end
-  if p.isTarget then logTarget(unit) end
   if s == "secret" then secretBand(p, sv) return end
   if m == "secret" then m = false end
   local band
@@ -1280,6 +1318,21 @@ local function updateRange(p, unit)
 end
 
 ------------------------------------------------------------------ unit info
+-- Bar color: red; with the reactionColors setting, yellow for neutral and
+-- gray for tapped mobs.
+local function colorBar(p, unit)
+  local r, g, b = 0.78, 0.19, 0.17
+  if opts.reactionColors then
+    if plain(UnitIsTapDenied, unit) then
+      r, g, b = 0.5, 0.5, 0.5
+    elseif plain(UnitReaction, unit, "player") == 4 then
+      r, g, b = 0.85, 0.7, 0.15
+    end
+  end
+  p.barR, p.barG, p.barB = r, g, b
+  gradient(p.mainTex, "VERTICAL", r * 0.62, g * 0.62, b * 0.62, 1, r, g, b, 1)
+end
+
 local function setInfo(p, unit)
   local okn, name = pcall(UnitName, unit)
   if not okn or not pcall(p.name.SetText, p.name, name) then p.name:SetText("") end
@@ -1298,15 +1351,7 @@ local function setInfo(p, unit)
   else
     p.level:SetText("")
   end
-  local r, g, b = 0.78, 0.19, 0.17
-  if plain(UnitIsTapDenied, unit) then
-    r, g, b = 0.5, 0.5, 0.5
-  else
-    local re = plain(UnitReaction, unit, "player")
-    if re == 4 then r, g, b = 0.85, 0.7, 0.15 end
-  end
-  p.barR, p.barG, p.barB = r, g, b
-  gradient(p.mainTex, "VERTICAL", r * 0.62, g * 0.62, b * 0.62, 1, r, g, b, 1)
+  colorBar(p, unit)
   layoutName(p)
 end
 
@@ -1339,6 +1384,8 @@ local function onAdded(unit)
   p:SetParent(plate)
   pcall(p.SetFrameStrata, p, plate:GetFrameStrata())
   p:SetScale(opts.size)
+  p.pill:SetScale(opts.labelSize)
+  p.pill2:SetScale(opts.labelSize)
   p:ClearAllPoints()
   -- hide all of Blizzard's plate: its UnitFrame, or every other part of the plate
   local list = {}
@@ -1356,6 +1403,7 @@ local function onAdded(unit)
   active[unit] = p
   fixLevels(p)
   setInfo(p, unit)
+  applyBarText(p)
   updateHealth(p, unit, true)
   if debugOn then p.dbg:Show() end
   updateTarget(p, unit)
@@ -1375,6 +1423,11 @@ local function onRemoved(unit)
   removedAt[t] = (removedAt[t] or 0) + 1
   for k in pairs(removedAt) do if t - k > 2 then removedAt[k] = nil end end
   local p = active[unit]
+  if p and not opts.deathFx then   -- death effect off: no copy, no waiting
+    active[unit] = nil
+    release(p)
+    p = nil
+  end
   if p then
     active[unit] = nil
     p.removalT = t
@@ -1481,6 +1534,9 @@ local function demoSpawn()
   p:ClearAllPoints()
   p:SetPoint("CENTER", UIParent, "CENTER", 0, 160)
   p:SetScale(1.3 * opts.size)
+  p.pill:SetScale(opts.labelSize)
+  p.pill2:SetScale(opts.labelSize)
+  applyBarText(p)
   fixLevels(p)
   p.name:SetText("Training Boar")
   p.name:SetTextColor(1, 1, 1)
@@ -1549,6 +1605,66 @@ end
 ------------------------------------------------------------------ /hplates probe
 local function yesno(v) return v and "yes" or "no" end
 
+-- Debuffs: what the client gives addons (fields plain, hidden or missing).
+-- Collected for the debuff feature; nothing is drawn yet.
+local AURA_FIELDS = { "name", "icon", "applications", "duration", "expirationTime", "spellId",
+  "sourceUnit", "isFromPlayerOrPlayerPet", "auraInstanceID", "dispelName" }
+
+local function auraValue(v)
+  if isSecret(v) then return "hidden" end
+  if v == nil then return "-" end
+  local s = tostring(v)
+  if #s > 24 then s = s:sub(1, 24) end
+  return s
+end
+
+local function describeAuras(unit, filter, maxN)
+  local get = api("C_UnitAuras.GetAuraDataByIndex")
+  if not get then return { "C_UnitAuras.GetAuraDataByIndex missing" } end
+  local out = {}
+  for i = 1, maxN do
+    local ok, a = pcall(get, unit, i, filter)
+    if not ok then out[#out + 1] = ("#%d error: %s"):format(i, tostring(a)) break end
+    if isSecret(a) then out[#out + 1] = ("#%d: the whole aura is hidden"):format(i) break end
+    if type(a) ~= "table" then break end
+    local parts = {}
+    for _, k in ipairs(AURA_FIELDS) do
+      local okf, v = pcall(function() return a[k] end)
+      parts[#parts + 1] = k .. "=" .. (okf and auraValue(v) or "error")
+    end
+    local gd = api("C_UnitAuras.GetAuraDuration")
+    local id = a.auraInstanceID
+    if gd and id ~= nil and not isSecret(id) then
+      local okd, d = pcall(gd, unit, id)
+      parts[#parts + 1] = "GetAuraDuration=" .. (okd and (isSecret(d) and "hidden" or type(d)) or "error")
+    end
+    out[#out + 1] = ("#%d %s"):format(i, table.concat(parts, " "))
+  end
+  if #out == 0 then out[1] = "none" end
+  return out
+end
+
+local function countShown(f, depth)
+  if depth <= 0 or type(f) ~= "table" or not f.GetChildren then return 0 end
+  local n = 0
+  for _, c in ipairs({ f:GetChildren() }) do
+    local ok, s = pcall(c.IsShown, c)
+    if ok and s == true then n = n + 1 + countShown(c, depth - 1) end
+  end
+  return n
+end
+
+-- In combat, the target's debuffs as the client gives them go to the notes
+-- (at most every 2 s, 6 times per session), so one probe after a fight shows them.
+local auraLogT, auraLogsLeft = 0, 6
+local function logAuras()
+  if not inCombat() or auraLogsLeft <= 0 or now() - auraLogT < 2 then return end
+  local lines = describeAuras("target", "HARMFUL", 3)
+  if lines[1] == "none" then return end
+  auraLogT, auraLogsLeft = now(), auraLogsLeft - 1
+  diag("debuffs on the target in combat: " .. table.concat(lines, " | "))
+end
+
 local function show(fn, ...)
   if not fn then return "missing" end
   local ok, v = pcall(fn, ...)
@@ -1581,6 +1697,7 @@ local function buildWindow()
   title:SetText("HunterPlates probe - the text is selected: press Ctrl+C to copy it")
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 3, 3)
+  close:SetScript("OnClick", function() f:Hide() end)   -- the template's own click did not close it (1.2.0 in game)
   local sf = CreateFrame("ScrollFrame", "HunterPlatesProbeScroll", f, "UIPanelScrollFrameTemplate")
   sf:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -34)
   sf:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -32, 12)
@@ -1625,9 +1742,13 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.1.4 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.3.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
-  add(("death copies on screen %d, Lua errors this session %d, plate size %d%%"):format(copiesOut, errorsSeen, floor(opts.size * 100 + 0.5)))
+  add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
+  add(("settings: plate size %d%%, range on %s, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, neutral/tapped colors %s; game menu entry %s"):format(
+    floor(opts.size * 100 + 0.5), opts.rangeShow, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
+    opts.hpText, opts.numFormat, opts.damageFx and "on" or "off", opts.deathFx and "on" or "off",
+    opts.reactionColors and "on" or "off", tostring(gameMenu)))
   local t = UIParent:CreateTexture()
   add(("APIs: issecretvalue %s, GetNamePlateForUnit %s, C_Spell.IsSpellInRange %s, IsSpellInRange %s, CheckInteractDistance %s, IsPlayerSpell %s"):format(
     yesno(issecretvalue), yesno(api("C_NamePlate.GetNamePlateForUnit")), yesno(api("C_Spell.IsSpellInRange")),
@@ -1686,6 +1807,9 @@ local function probe()
         if okV and okA and not isSecret(vis) and not isSecret(ea) and vis and ea > 0 then still = still + 1 end
       end
       add(("Blizzard parts hidden by HunterPlates (all plates): %d, still showing: %d; target plate has %d child frames"):format(hidden, still, nk))
+      local af = uf and uf.AurasFrame
+      add(("Blizzard's debuff frame on the target plate: AurasFrame %s, shown parts %d"):format(yesno(type(af) == "table"),
+        type(af) == "table" and countShown(af, 3) or 0))
       add("target plate position: " .. screenPos(plate))
       local ourP = ptok and active[ptok]
       add("HunterPlates plate position: " .. (ourP and screenPos(ourP) or "no HunterPlates plate on the target"))
@@ -1694,6 +1818,14 @@ local function probe()
     end
   else
     add("no target: target a mob and run /hplates probe again for unit values")
+  end
+  add(("debuff APIs: GetAuraDataByIndex %s, GetUnitAuras %s, GetAuraDuration %s, GetAuraDataByAuraInstanceID %s, UnitAura %s, UnitDebuff %s, AuraUtil.ForEachAura %s"):format(
+    yesno(api("C_UnitAuras.GetAuraDataByIndex")), yesno(api("C_UnitAuras.GetUnitAuras")), yesno(api("C_UnitAuras.GetAuraDuration")),
+    yesno(api("C_UnitAuras.GetAuraDataByAuraInstanceID")), yesno(UnitAura), yesno(UnitDebuff), yesno(api("AuraUtil.ForEachAura"))))
+  if hasT then
+    for _, f in ipairs({ { "HARMFUL|PLAYER", "yours" }, { "HARMFUL", "all" } }) do
+      for _, line in ipairs(describeAuras("target", f[1], 6)) do add(("debuffs on the target (%s): %s"):format(f[2], line)) end
+    end
   end
   add("recent notes (seconds since game start):")
   if #diagLog == 0 then add("  none") end
@@ -1716,7 +1848,27 @@ local function applySize()
   if demo and demo.p and not demo.p.dying then demo.p:SetScale(1.3 * opts.size) end
 end
 
-local APPLY = { size = applySize }
+-- fn(p, unit) on every plate on screen and the preview plate (unit nil).
+local function eachPlate(fn)
+  for unit, p in pairs(active) do
+    local ok, err = pcall(fn, p, unit)
+    if not ok then reportError("applying a setting", err) end
+  end
+  if demo and demo.p and not demo.p.dying then
+    local ok, err = pcall(fn, demo.p, nil)
+    if not ok then reportError("applying a setting", err) end
+  end
+end
+
+local APPLY = {
+  size = applySize,
+  labelSize = function() eachPlate(function(p) p.pill:SetScale(opts.labelSize); p.pill2:SetScale(opts.labelSize) end) end,
+  fade = function() eachPlate(function(p) if p.band == "out" or p.band == "far" then fadeTo(p, opts.fade) end end) end,
+  reactionColors = function() eachPlate(function(p, unit) if unit then colorBar(p, unit) end end) end,
+  rangeShow = function() eachPlate(function(p) if not p.bandSecret and p.band ~= "init" then showBand(p) end end) end,
+  hpText = function() eachPlate(applyBarText) end,
+  numFormat = function() eachPlate(function(p) if not p.secret and p.hp and p.hmax then setText(p, p.hp, p.hmax) end end) end,
+}
 
 local function fmtOption(o, v)
   if o.percent then return ("%d%%"):format(floor(v * 100 + 0.5)) end
@@ -1724,12 +1876,120 @@ local function fmtOption(o, v)
 end
 
 local optWin = nil
+
+local function sliderRow(f, o, y)
+  local label = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  label:SetPoint("TOPLEFT", f, "TOPLEFT", 14, y)
+  label:SetText(o.label)
+  local val = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  val:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, y)
+  local sl = CreateFrame("Slider", nil, f)
+  sl:SetOrientation("HORIZONTAL")
+  sl:SetSize(260, 16)
+  sl:SetPoint("TOPLEFT", f, "TOPLEFT", 14, y - 18)
+  sl:SetMinMaxValues(o.min, o.max)
+  sl:SetValueStep(o.step)
+  if sl.SetObeyStepOnDrag then sl:SetObeyStepOnDrag(true) end
+  sl:EnableMouse(true)
+  local track = solid(sl, "BACKGROUND", 0, 0.3, 0.3, 0.36, 1)
+  track:SetPoint("LEFT", sl, "LEFT", 0, 0)
+  track:SetPoint("RIGHT", sl, "RIGHT", 0, 0)
+  track:SetHeight(4)
+  local thumb = sl:CreateTexture(nil, "OVERLAY")
+  thumb:SetTexture(WHITE)
+  thumb:SetVertexColor(0.79, 0.81, 0.84, 1)
+  thumb:SetSize(10, 16)
+  sl:SetThumbTexture(thumb)
+  local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+  reset:SetSize(62, 20)
+  reset:SetPoint("LEFT", sl, "RIGHT", 8, 0)
+  reset:SetText("Reset")
+  sl:SetScript("OnValueChanged", function(_, v)
+    local ok, err = pcall(function()
+      v = floor(v / o.step + 0.5) * o.step
+      v = floor(mmin(o.max, mmax(o.min, v)) * 100 + 0.5) / 100
+      val:SetText(fmtOption(o, v))
+      if v ~= opts[o.key] then
+        setOption(o.key, v)
+        if APPLY[o.key] then APPLY[o.key]() end
+      end
+    end)
+    if not ok then reportError("options", err) end
+  end)
+  if sl.EnableMouseWheel then
+    sl:EnableMouseWheel(true)
+    sl:SetScript("OnMouseWheel", function(self, d) self:SetValue(self:GetValue() + d * o.step) end)
+  end
+  reset:SetScript("OnClick", function() sl:SetValue(o.default) end)
+  return { opt = o, slider = sl, reset = reset, set = function(v) sl:SetValue(v); val:SetText(fmtOption(o, v)) end }, 48
+end
+
+-- A setting with a few named choices: a button showing the current one; each
+-- click steps to the next.
+local function choiceRow(f, o, y)
+  local label = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  label:SetPoint("TOPLEFT", f, "TOPLEFT", 14, y - 3)
+  label:SetText(o.label)
+  local btn = CreateFrame("Button", nil, f)
+  btn:SetSize(150, 20)
+  btn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, y)
+  local bg = solid(btn, "BACKGROUND", 0, 0.18, 0.18, 0.24, 1)
+  bg:SetAllPoints(btn)
+  local txt = btn:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  txt:SetPoint("CENTER", btn, "CENTER", 0, 0)
+  local function show(v)
+    local name = tostring(v)
+    for _, c in ipairs(o.choices) do if c[1] == v then name = c[2] end end
+    txt:SetText(name .. "  >")
+  end
+  btn:SetScript("OnClick", function()
+    local ok, err = pcall(function()
+      local i = 1
+      for k, c in ipairs(o.choices) do if c[1] == opts[o.key] then i = k end end
+      local v = o.choices[i % #o.choices + 1][1]
+      setOption(o.key, v)
+      show(v)
+      if APPLY[o.key] then APPLY[o.key]() end
+    end)
+    if not ok then reportError("options", err) end
+  end)
+  return { opt = o, button = btn, text = txt, set = show }, 28
+end
+
+-- A checkbox drawn with plain textures (no template); the whole row is clickable.
+local function toggleRow(f, o, y)
+  local row = CreateFrame("Button", nil, f)
+  row:SetSize(352, 20)
+  row:SetPoint("TOPLEFT", f, "TOPLEFT", 14, y)
+  local box = solid(row, "BACKGROUND", 0, 0.3, 0.3, 0.36, 1)
+  box:SetSize(16, 16)
+  box:SetPoint("LEFT", row, "LEFT", 0, 0)
+  local inner = solid(row, "BORDER", 0, 0.08, 0.08, 0.1, 1)
+  inner:SetPoint("TOPLEFT", box, "TOPLEFT", 1, -1)
+  inner:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -1, 1)
+  local mark = solid(row, "ARTWORK", 0, 0.79, 0.81, 0.84, 1)
+  mark:SetPoint("TOPLEFT", box, "TOPLEFT", 4, -4)
+  mark:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -4, 4)
+  local label = row:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+  label:SetPoint("LEFT", box, "RIGHT", 8, 0)
+  label:SetText(o.label)
+  local function show(v) if v then mark:Show() else mark:Hide() end end
+  row:SetScript("OnClick", function()
+    local ok, err = pcall(function()
+      local v = not opts[o.key]
+      setOption(o.key, v)
+      show(v)
+      if APPLY[o.key] then APPLY[o.key]() end
+    end)
+    if not ok then reportError("options", err) end
+  end)
+  return { opt = o, button = row, mark = mark, set = show }, 28
+end
+
 local function buildOptions()
-  local rowH = 48
   local f = CreateFrame("Frame", "HunterPlatesOptionsFrame", UIParent)
-  f:SetSize(330, 46 + #OPTIONS * rowH)
   f:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
-  f:SetFrameStrata("DIALOG")
+  f:SetFrameStrata("FULLSCREEN_DIALOG")   -- above the game's own Options window
   f:SetToplevel(true)
   f:SetClampedToScreen(true)
   f:SetMovable(true)
@@ -1748,54 +2008,18 @@ local function buildOptions()
   title:SetText("HunterPlates options")
   local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
   close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 3, 3)
+  close:SetScript("OnClick", function() f:Hide() end)   -- the template's own click did not close it (1.2.0 in game)
   f.rows = {}
-  for i, o in ipairs(OPTIONS) do
-    local y = -36 - (i - 1) * rowH
-    local label = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    label:SetPoint("TOPLEFT", f, "TOPLEFT", 14, y)
-    label:SetText(o.label)
-    local val = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    val:SetPoint("TOPRIGHT", f, "TOPRIGHT", -14, y)
-    local sl = CreateFrame("Slider", nil, f)
-    sl:SetOrientation("HORIZONTAL")
-    sl:SetSize(230, 16)
-    sl:SetPoint("TOPLEFT", f, "TOPLEFT", 14, y - 18)
-    sl:SetMinMaxValues(o.min, o.max)
-    sl:SetValueStep(o.step)
-    if sl.SetObeyStepOnDrag then sl:SetObeyStepOnDrag(true) end
-    sl:EnableMouse(true)
-    local track = solid(sl, "BACKGROUND", 0, 0.3, 0.3, 0.36, 1)
-    track:SetPoint("LEFT", sl, "LEFT", 0, 0)
-    track:SetPoint("RIGHT", sl, "RIGHT", 0, 0)
-    track:SetHeight(4)
-    local thumb = sl:CreateTexture(nil, "OVERLAY")
-    thumb:SetTexture(WHITE)
-    thumb:SetVertexColor(0.79, 0.81, 0.84, 1)
-    thumb:SetSize(10, 16)
-    sl:SetThumbTexture(thumb)
-    local reset = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    reset:SetSize(62, 20)
-    reset:SetPoint("LEFT", sl, "RIGHT", 8, 0)
-    reset:SetText("Reset")
-    sl:SetScript("OnValueChanged", function(_, v)
-      local ok, err = pcall(function()
-        v = floor(v / o.step + 0.5) * o.step
-        v = floor(mmin(o.max, mmax(o.min, v)) * 100 + 0.5) / 100
-        val:SetText(fmtOption(o, v))
-        if v ~= opts[o.key] then
-          setOption(o.key, v)
-          if APPLY[o.key] then APPLY[o.key]() end
-        end
-      end)
-      if not ok then reportError("options", err) end
-    end)
-    if sl.EnableMouseWheel then
-      sl:EnableMouseWheel(true)
-      sl:SetScript("OnMouseWheel", function(self, d) self:SetValue(self:GetValue() + d * o.step) end)
-    end
-    reset:SetScript("OnClick", function() sl:SetValue(o.default) end)
-    f.rows[o.key] = { slider = sl, value = val, opt = o }
+  local y = -36
+  for _, o in ipairs(OPTIONS) do
+    local row, h
+    if o.toggle then row, h = toggleRow(f, o, y)
+    elseif o.choices then row, h = choiceRow(f, o, y)
+    else row, h = sliderRow(f, o, y) end
+    f.rows[o.key] = row
+    y = y - h
   end
+  f:SetSize(380, 10 - y)
   if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "HunterPlatesOptionsFrame") end
   f:Hide()
   return f
@@ -1807,16 +2031,46 @@ local function openOptions()
     if not ok then reportError("options window", f) return end
     optWin = f
   end
-  for key, row in pairs(optWin.rows) do
-    row.slider:SetValue(opts[key])
-    row.value:SetText(fmtOption(row.opt, opts[key]))
-  end
+  for key, row in pairs(optWin.rows) do row.set(opts[key]) end
   optWin:Show()
+end
+
+-- An entry in the game's Options -> AddOns list (Settings API, else the old
+-- InterfaceOptions API) with a button that opens the options window.
+gameMenu = "no"
+registerGameMenu = function()
+  local panel = CreateFrame("Frame")
+  panel.name = "HunterPlates"
+  local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -16)
+  title:SetText("HunterPlates")
+  local btn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+  btn:SetSize(220, 24)
+  btn:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -12)
+  btn:SetText("Open HunterPlates options")
+  btn:SetScript("OnClick", function()
+    local ok, err = pcall(openOptions)
+    if not ok then reportError("options", err) end
+  end)
+  local hint = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+  hint:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -10)
+  hint:SetText("The same window opens with /hplates options.")
+  if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+    local cat = Settings.RegisterCanvasLayoutCategory(panel, "HunterPlates")
+    Settings.RegisterAddOnCategory(cat)
+    gameMenu = "yes (Settings)"
+  elseif InterfaceOptions_AddCategory then
+    InterfaceOptions_AddCategory(panel)
+    gameMenu = "yes (InterfaceOptions)"
+  else
+    gameMenu = "no API for it"
+  end
+  return panel
 end
 
 ------------------------------------------------------------------ slash command
 local function help()
-  say("/hplates options - settings window (plate size)")
+  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, opacity, bar text, effects, colors")
   say("/hplates test - preview plate: hits, range bands, fade and death")
   say("/hplates test hidden - the same preview through the hidden-health code path")
   say("/hplates probe - window with what this client allows and recent notes; Ctrl+C copies it")
@@ -1831,7 +2085,7 @@ local function slash(msg)
   if msg == "test" or msg == "test hidden" then
     if demo then demoStop(); say("preview stopped.") else demoStart(msg == "test hidden") end
   elseif msg == "options" or msg == "config" then
-    openOptions()
+    if optWin and optWin:IsShown() then optWin:Hide() else openOptions() end   -- the command opens and closes
   elseif msg == "probe" then
     probe()
   elseif msg == "debug" then
@@ -1862,7 +2116,7 @@ local events = CreateFrame("Frame")
 local function reg(ev) pcall(events.RegisterEvent, events, ev) end
 for _, ev in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
   "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_FACTION", "UNIT_FLAGS", "UNIT_NAME_UPDATE", "UNIT_LEVEL",
-  "PLAYER_TARGET_CHANGED", "SPELLS_CHANGED", "ACTIONBAR_SLOT_CHANGED", "ADDON_LOADED" }) do
+  "PLAYER_TARGET_CHANGED", "SPELLS_CHANGED", "ACTIONBAR_SLOT_CHANGED", "ADDON_LOADED", "UNIT_AURA" }) do
   reg(ev)
 end
 
@@ -1877,6 +2131,8 @@ local function onEvent(_, event, unit)
     onFaction(unit)
   elseif event == "UNIT_NAME_UPDATE" or event == "UNIT_LEVEL" then
     if not isSecret(unit) and active[unit] then setInfo(active[unit], unit) end
+  elseif event == "UNIT_AURA" then
+    if not isSecret(unit) and unit == "target" then logAuras() end
   elseif event == "PLAYER_TARGET_CHANGED" then
     for u, p in pairs(active) do updateTarget(p, u) end
   elseif event == "SPELLS_CHANGED" then
@@ -1890,7 +2146,9 @@ local function onEvent(_, event, unit)
     if type(HunterPlatesDB) ~= "table" then loadOptions() end
     local _, class = UnitClass("player")
     isHunter = class == "HUNTER"
-    say("loaded. /hplates test shows a preview" .. (isHunter and "." or "; range bands are for hunters only."))
+    diag("loaded" .. (isHunter and "" or "; range bands are for hunters only"))
+    local okM, errM = pcall(registerGameMenu)
+    if not okM then gameMenu = "error"; diag("game menu entry failed: " .. tostring(errM)) end
   elseif event == "PLAYER_ENTERING_WORLD" then
     scanPlates()
   end

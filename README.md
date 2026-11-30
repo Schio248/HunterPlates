@@ -1,6 +1,6 @@
 # HunterPlates
 
-Enemy nameplates for hunters on **WoW: Forever 1.60.x**: a silver damage animation, a death animation, HP number and percent on the bar, and a range label (Melee, Dead zone, Auto Shot range, Out of range).
+Enemy nameplates for hunters on **WoW: Forever 1.60.x**: a silver damage animation, a death animation, HP number and percent on the bar, and the range (Melee, Dead zone, Auto Shot range, Out of range) as the bar's border color or a label. Settings: `/hplates options`, or the game's Options → AddOns → HunterPlates.
 
 ## Install and keep it up to date
 

@@ -1,4 +1,4 @@
-HunterPlates 1.1.4 - quick guide
+HunterPlates 1.3.0 - quick guide
 ================================
 Enemy nameplates for hunters on WoW: Forever.
 
@@ -29,33 +29,43 @@ A new version loads when you log in, or when you type /reload.
 WHAT YOU SEE ON AN ENEMY PLATE
 ------------------------------
 - Health bar with HP on the left (1,234) and percent on the right (82%).
+  In /hplates options: number and %, only one of them, or none;
+  and 1,234 or 1.2k.
 - Damage: the lost part flashes white, turns silver, then drains away.
   Big hits (15% of max health or more) shake the bar.
 - Death: the bar flashes, silver shards burst out, the level turns
   into a skull and the plate fades away.
+  (Both effects can be turned off in /hplates options.)
 - Your target has a white rim around its bar.
-- Bar color: red = hostile, yellow = neutral, gray = tapped by someone else.
+- Bars are red. In /hplates options you can turn on yellow for neutral
+  mobs and gray for mobs tapped by someone else.
 
 Friendly plates stay as Blizzard draws them.
 
 
-RANGE LABEL (hunters only)
---------------------------
-Shown above the bar:
+RANGE (hunters only)
+--------------------
+The border around the bar shows the range in color:
 
-  Melee            blue    in melee range
-  Dead zone        red     too close to shoot, too far for melee
-  Auto Shot range  green   you can shoot it
-  Out of range     gray    too far to shoot; the plate fades
+  blue    Melee            in melee range
+  red     Dead zone        too close to shoot, too far for melee
+  green   Auto Shot range  you can shoot it
+  gray    Out of range     too far to shoot; the plate fades a bit
 
-"Melee" needs Wing Clip or Mongoose Bite learned. Until then, mobs
-close to you show "Too close" instead.
+In /hplates options it can also show as a label under the bar (or both),
+and you set the label size and how much far plates fade.
+
+Melee needs Wing Clip or Mongoose Bite learned. Until then, mobs
+close to you count as "Too close" (red).
 Other classes get the plates without the range label.
 
 
 COMMANDS
 --------
-  /hplates options    settings window (plate size 50-200%)
+  /hplates options    opens or closes the settings (also in the game's
+                      Options -> AddOns -> HunterPlates): sizes, where
+                      the range shows, fading, bar numbers, effects,
+                      bar colors
   /hplates test       preview plate in the middle of the screen;
                       type it again to stop
   /hplates off        turn the plates off until /reload

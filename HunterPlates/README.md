@@ -1,4 +1,4 @@
-# HunterPlates 1.1.4
+# HunterPlates 1.3.0
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -6,13 +6,13 @@ Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`).
 
 | Part | Behaviour |
 |---|---|
-| Damage | The health bar drops at once. The lost part flashes white (0.08 s), fades to metallic silver (0.22 s), a shine sweeps across it, then after 0.35 s it drains down over 0.45 s with a bright edge and sparks. Quick hits merge into one silver part. Hits of 15% max health or more shake the bar for 0.18 s. |
-| Death | The last silver part drains, the whole bar flashes white, 18 silver shards burst out and fall, the level turns into a skull, and the plate sinks 8 px and fades out over 0.6 s. |
+| Damage | (Setting: on/off.) The health bar drops at once. The lost part flashes white (0.08 s), fades to metallic silver (0.22 s), a shine sweeps across it, then after 0.35 s it drains down over 0.45 s with a bright edge and sparks. Quick hits merge into one silver part. Hits of 15% max health or more shake the bar for 0.18 s. |
+| Death | (Setting: on/off; off: the plate just goes.) The last silver part drains, the whole bar flashes white, 18 silver shards burst out and fall, the level turns into a skull, and the plate sinks 8 px and fades out over 0.6 s. |
 | HP text | Current health on the left of the bar (`1,234`), percentage on the right (`82%`). |
-| Range (hunters only) | A pill above the bar: **Melee** (blue), **Dead zone** (red), **Auto Shot range** (green), **Out of range** (gray). |
-| Fade | Beyond Auto Shot range (35 yd) the plate fades to 35% over 0.3 s. |
-| Target | White rim around the target's bar. |
-| Colors | Hostile red, neutral yellow, tapped gray. |
+| Range (hunters only) | By default the bar's 2 px border takes the band's color: **Melee** blue, **Dead zone** red, **Auto Shot range** green, **Out of range** gray. Setting: border, label, or both. The label sits under the bar: the band's name in white on its color, 13-point text, 18 px tall at 100% (label size setting: 50–200%). |
+| Fade | Beyond Auto Shot range (35 yd) the plate fades to 70% (setting: 20–100%). |
+| Target | White 1 px rim around the target's bar, outside the border. |
+| Colors | All red. With the setting on: hostile red, neutral yellow, tapped gray. |
 
 HunterPlates hides everything Blizzard draws on an enemy plate (its whole UnitFrame, or every part of the plate if there is no UnitFrame), Blizzard's cast bar and debuff icons included. Hidden means fully transparent, including parts set to ignore their parent's transparency; if Blizzard changes a part's transparency, HunterPlates sets it back at once and checks again every frame. HunterPlates never calls Show or Hide on Blizzard's frames: that would run Blizzard's own scripts from addon code, which broke Blizzard's plates in 1.0.4. When the plate goes away, every part gets its original transparency back. Friendly plates are left to Blizzard.
 
@@ -30,10 +30,10 @@ Tick HunterPlates in the AddOns list on the character screen. Enemy nameplates m
 
 | Command | Does |
 |---|---|
-| `/hplates options` | Settings window (also `/hplates config`). Drag it by the title bar; Esc closes it. |
+| `/hplates options` | Opens or closes the settings window (also `/hplates config`, or the game's **Options → AddOns → HunterPlates → Open HunterPlates options**). Drag it by the title bar; the close button or Esc closes it. |
 | `/hplates test` | Preview plate in the middle of the screen: 3 boars, one hit every 0.8 s, range bands cycling, fade and death. Run it again to stop. |
 | `/hplates test hidden` | The same preview through the hidden-health code path (see below). |
-| `/hplates probe` | Opens a window with what this client allows: APIs, every range check and its answer, the target's values, Blizzard plate parts and the last 40 notes (deaths, the target's raw range answers). The text is selected: **Ctrl+C** copies it. |
+| `/hplates probe` | Opens a window with what this client allows: APIs, every range check and its answer, the target's values, Blizzard plate parts, the target's debuffs as the client gives them to addons, and the last 80 notes (deaths, debuffs seen in combat). The text is selected: **Ctrl+C** copies it. |
 | `/hplates debug` | Shows the raw range answers under every plate: `melee / shot / 10yd / 28yd`, each yes, no or `-`. Run it again to hide them. |
 | `/hplates off` / `on` | Turns the plates off or on until `/reload`. |
 
@@ -68,7 +68,7 @@ Forever has retail's combat restrictions: the client can hide health and other v
 
 - **Values visible:** the full animation runs in Lua, as described above.
 - **Health hidden:** the bars get the hidden values directly; the silver bar is set 0.35 s after each health change, using the client's own bar easing if it has one. Flash, shine, sparks and death still play. The shake is skipped (it needs the damage size), and a heal also plays the flash. HP text uses `AbbreviateNumbers`, the percentage uses `UnitHealthPercent`; if the client refuses, the text stays empty.
-- **Range hidden:** the pill shows only **Auto Shot range** / **Can't shoot** (through `SetAlphaFromBoolean`), and the plate does not fade.
+- **Range hidden:** the range label shows only **Auto Shot range** / **Can't shoot** (through `SetAlphaFromBoolean`), and the plate does not fade.
 
 `/hplates probe` in combat shows which case your client uses.
 
@@ -83,7 +83,7 @@ Where the copy goes:
 - Without a plate frame: the plate's last screen position (recorded every 0.1 s, when the game allows reading it).
 - One frame later the copy is checked: if its position can be read and it is off screen or more than 40 px from the saved position, it moves to the saved position.
 
-For the first 3 kills after each login or `/reload`, chat shows one line on what HunterPlates saw, e.g. `kill seen (UnitIsDead, plate still on screen): copy pinned to the plate's spot; plate position while alive readable; copy now at 812,455 of 1920x1080.` or `a mob hit 0.4 s ago lost its plate; counted as alive (…)`. `/hplates probe` lists all of them.
+Each kill leaves a note on what HunterPlates saw, e.g. `kill seen (UnitIsDead, plate still on screen): copy pinned to the plate's spot; …` or `a mob hit 0.4 s ago lost its plate; counted as alive (…)`. Since 1.3.0 these notes are only in `/hplates probe`, not in chat (up to 1.2.0 the first 3 per session also went to chat).
 
 A plate counts as dead when any of these holds:
 
@@ -92,23 +92,31 @@ A plate counts as dead when any of these holds:
 - your target, your pet's target, focus, mouseover or soft target is the same mob (same GUID) and dead;
 - the plate was your target (or your pet's target) and that target is now dead.
 
-A plate removed with none of these waits 0.15 s and checks again. If there is still no sign, it counts as killed when its health changed in the last 8 s, its pill did not say Out of range, and fewer than 3 plates vanished in the same frame. Many plates vanish at once when enemy nameplates are switched off (the nameplate key, V in WoW's default key bindings) or a loading screen starts; those are not kills.
+A plate removed with none of these waits 0.15 s and checks again. If there is still no sign, it counts as killed when its health changed in the last 8 s, its range label did not say Out of range, and fewer than 3 plates vanished in the same frame. Many plates vanish at once when enemy nameplates are switched off (the nameplate key, V in WoW's default key bindings) or a loading screen starts; those are not kills.
 
 ## Errors
 
-Every event handler, timer and animation runs protected: a Lua error stops only the plate it happens on (a death copy is removed), and the first 3 errors per session are written to chat as `HunterPlates: Lua error in … (please send a screenshot): …`. WoW hides Lua errors by default, so this is the only place you see them. `/hplates probe` counts them and lists them in its notes.
+Every event handler, timer and animation runs protected: a Lua error stops only the plate it happens on (a death copy is removed), and the first 3 errors per session are written to chat (the only thing HunterPlates writes to chat by itself) as `HunterPlates: Lua error in … (please send a screenshot): …`. WoW hides Lua errors by default, so this is the only place you see them. `/hplates probe` counts them and lists them in its notes.
 
 ## Settings
 
-`/hplates options` opens the settings window. Each setting is a slider with a **Reset** button; changes apply at once and are saved account-wide in `HunterPlatesDB` (the game writes it at logout or `/reload`).
+`/hplates options` (or the game's Options → AddOns → HunterPlates) opens the settings window: sliders with a **Reset** button (5 % steps, the mouse wheel works too), checkboxes (click anywhere on the row) and choice buttons (each click steps to the next choice). Changes apply at once and are saved account-wide in `HunterPlatesDB` (the game writes it at logout or `/reload`).
 
 | Setting | Range | Default | Effect |
 |---|---|---|---|
-| Plate size | 50–200 %, 5 % steps (mouse wheel works too) | 100 % | Scales the whole HunterPlates plate: bar, HP number and %, name, level, range label. The death copy and `/hplates test` use the same size. At 100 % the bar is 150 × 16 px. |
+| Plate size | 50–200 % | 100 % | Scales the whole HunterPlates plate: bar, HP number and %, name, level, range label. The death copy and `/hplates test` use the same size. At 100 % the bar is 150 × 16 px. |
+| Range shows on | Border / Label / Border and label | Border | Where the range band shows: the bar's border color, the label under the bar, or both. |
+| Range label size | 50–200 % | 100 % | Scales the range label under the bar (on top of the plate size). |
+| Opacity out of range | 20–100 % | 70 % | How visible a plate stays beyond Auto Shot range. 100 % turns the fading off. |
+| Bar text | Number and % / Number / % / None | Number and % | Which numbers the bar shows. |
+| Number format | 12,345 / 12.3k | 12,345 | How the HP number is written: 12.3k, 1.5m. While the game hides health values, the client's own short format or a plain number is used. |
+| Silver damage effect | on / off | on | Off: the bar just drops; no flash, silver part, shine, shake or sparks. |
+| Death effect | on / off | on | Off: the plate just goes when the mob dies; no copy, no shards. |
+| Neutral yellow, tapped gray (off: all red) | on / off | off | Off: every bar is red. On: neutral mobs yellow, mobs tapped by someone else gray. |
 
 If the saved file is missing or a value is broken, the default is used. More settings go in the same window: one row in the `OPTIONS` table at the top of `HunterPlates.lua`.
 
-Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`): fade alpha (0.35), fade time, hold and drain times, shake threshold, spark rate.
+Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`): fade time, hold and drain times, shake threshold, spark rate.
 
 ## Not covered
 
@@ -118,7 +126,9 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 
 ## Tested
 
-- 302 offline tests against a fake WoW client under Lua 5.1: hits, merged hits, heals, shake threshold, drain timing, range bands and fade, target rim, death seen in `UNIT_HEALTH`, in `UNIT_FLAGS`, at removal, through the target's GUID, through the target or pet's target without GUIDs, 0.15 s after removal and by the mid-fight guess, the guess's limits (3 plates at once, last hit 9 s ago, beyond 35 yd), the death copy pinned to Blizzard's base plate, moved to the saved position when off screen or away from it, placed with no readable or a hidden screen position, removed when Blizzard reuses its plate, a failed copy still putting the live frame away, a fake client that rejects moving frames tied to nameplates like Forever does (it reproduces the 1.0.4 error; 1.0.6 makes no such call), Blizzard's whole plate hidden (UnitFrame or every part), kept hidden against SetAlpha, Show, SetAlphaFromBoolean and changes behind its back, parts made later, restore of each part's own transparency, parts that ignore their parent's transparency, no Show/Hide on Blizzard's frames through a whole fight, the death copy as a separate frame, error isolation (an error in one copy, in a timer, in an event handler), the 4 s limit, frame reuse over 6 kills, the chat notes and their limit of 3, frame reuse, faction changes, `/hplates off`/`on`, the probe window and its target log, debug readout, both previews, hidden health, hidden range, missing APIs, non-hunters, Raptor Strike known and on a bar (its check says "in range" everywhere, as on Forever) never giving Melee, action-button range for the target with the action bars from the in-game probe, a working shot check being kept, the options window (slider limits and 5 % steps, live resize of plates on their Blizzard plate, new plates, death copy and preview at the same size, Reset, saved size after a reload, broken saved values), 30 targets at 30 yd out of combat with action buttons and with spell checks (fails on 1.1.0 with 18 of 30 wrong), a big mob whose Auto Shot dead zone reaches 12 yd: targeted at 11 yd for 5 s and 6 of them in a row (fail on 1.1.2, which showed Within / Beyond 28 yd after 0.3 s at 11 yd), a replay of the in-game probe session: 40 targets each from 40 yd to melee (every 3rd big, every 2nd in combat) with 5 other plates at fixed distances, every label right, with and without action bars. The fake client answers like build 70938: Raptor Strike always in range, the 10/28 yd checks readable in combat. On that fake client the installed 1.1.3 fails 40 of the 302 tests.
+- Up to 1.1.4: 302 offline tests against a fake WoW client under Lua 5.1 (that harness was lost in a temp-folder cleanup): hits, merged hits, heals, shake threshold, drain timing, range bands and fade, target rim, death seen in `UNIT_HEALTH`, in `UNIT_FLAGS`, at removal, through the target's GUID, through the target or pet's target without GUIDs, 0.15 s after removal and by the mid-fight guess, the guess's limits (3 plates at once, last hit 9 s ago, beyond 35 yd), the death copy pinned to Blizzard's base plate, moved to the saved position when off screen or away from it, placed with no readable or a hidden screen position, removed when Blizzard reuses its plate, a failed copy still putting the live frame away, a fake client that rejects moving frames tied to nameplates like Forever does (it reproduces the 1.0.4 error; 1.0.6 makes no such call), Blizzard's whole plate hidden (UnitFrame or every part), kept hidden against SetAlpha, Show, SetAlphaFromBoolean and changes behind its back, parts made later, restore of each part's own transparency, parts that ignore their parent's transparency, no Show/Hide on Blizzard's frames through a whole fight, the death copy as a separate frame, error isolation (an error in one copy, in a timer, in an event handler), the 4 s limit, frame reuse over 6 kills, the chat notes and their limit of 3, frame reuse, faction changes, `/hplates off`/`on`, the probe window and its target log, debug readout, both previews, hidden health, hidden range, missing APIs, non-hunters, Raptor Strike known and on a bar (its check says "in range" everywhere, as on Forever) never giving Melee, action-button range for the target with the action bars from the in-game probe, a working shot check being kept, the options window (slider limits and 5 % steps, live resize of plates on their Blizzard plate, new plates, death copy and preview at the same size, Reset, saved size after a reload, broken saved values), 30 targets at 30 yd out of combat with action buttons and with spell checks (fails on 1.1.0 with 18 of 30 wrong), a big mob whose Auto Shot dead zone reaches 12 yd: targeted at 11 yd for 5 s and 6 of them in a row (fail on 1.1.2, which showed Within / Beyond 28 yd after 0.3 s at 11 yd), a replay of the in-game probe session: 40 targets each from 40 yd to melee (every 3rd big, every 2nd in combat) with 5 other plates at fixed distances, every label right, with and without action bars. The fake client answers like build 70938: Raptor Strike always in range, the 10/28 yd checks readable in combat. On that fake client the installed 1.1.3 fails 40 of the 302 tests.
+- 1.2.0: 59 offline tests in a new, smaller harness (`tests/` next to the addon folder, not shipped): defaults and broken saved values for all 6 settings, the range label (under the bar, 13-point white text, background in the band's color, the name keeping the whole bar width), range bands at 40/30/20/6/3 yd, opacity 70 % by default and live at 40 % and 100 %, Reset, label size live and on new plates and its 50 % limit, the color checkbox on and off, the damage effect on and off (flash, silver part, drain, HP text), the death effect on and off (copy or none, also at plate removal, no chat note), the probe's settings line, the preview with the death effect on and off, settings after a reload. Not covered offline: hidden (secret) health with the damage effect off, and how the window and label look in the real client.
+- 1.3.0: 104 offline tests in that harness: the 1.2.0 ones plus range on the border by default (2 px, band colors, gray at 40 yd, the target rim outside it), Label and Border and label, the choice button text, `/hplates options` closing the open window, the close buttons of the options and probe windows, Bar text (number, %, none, both, also on new plates), Number format (123,456 / 123.5k / 1.5m / 12k / 999 / 1m), no kill notes or 'loaded' line in chat (but in the probe), the Options → AddOns entry and its button, a client without that API, the probe's debuff lines (plain and hidden fields, GetAuraDuration) and the in-combat debuff notes (at most every 2 s), broken saved choice values, the new settings after a reload. The fake client's close-button template does nothing by itself, like the real one did in game.
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -131,10 +141,14 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - In game, 1.1.2: the target's Melee was fixed, then its pill switched to Within / Beyond 28 yd again.
 - In game, 1.1.2 probe (build 70938): Raptor Strike's checks "in range" everywhere; every other check right; Auto Shot "out of range" with the 10 yd check "no" and the 28 yd check "yes" as mobs charged in; the 10/28 yd checks answer in combat. All shot checks dropped by the 10–28 yd test.
 - 1.1.3: not tested in game.
-- 1.1.4: **not yet tested in game**.
+- 1.1.4: not reported back from the game.
+- In game, 1.2.0: the options window's close button did not close it, and typing `/hplates options` again did not close it either.
+- 1.3.0: **not yet tested in game**.
 
 ## Changes
 
+- **1.3.0:** range shown as the bar's border color by default (setting: border, label or both); settings for bar text (number and %, number, %, none) and number format (12,345 or 12.3k); chat shows only Lua errors (kill notes and the login line are in `/hplates probe` only); an entry in the game's Options → AddOns; the close buttons close their windows and `/hplates options` toggles; `/hplates probe` shows the target's debuffs as the client gives them, and in combat they go to its notes (for the debuff feature); the target's range answers are no longer logged to the notes.
+- **1.2.0:** settings for range label size, opacity out of range (default 70 %, was 35 %), damage effect on/off, death effect on/off, neutral/tapped colors (default off: all bars red); the range label is bigger, under the bar, white text on the band's color; the window has checkboxes.
 - **1.1.4:** Raptor Strike removed from the range checks; every self-test and drop rule removed; the probe shows each check's answer only. Built from the in-game probe of build 70938.
 - **1.1.3:** your target's own shot checks are never dropped; the other plates' shot checks are dropped only if they never gave a working answer, are checked against every plate shown first, and come back when they give one; mobs are counted, not checks per 0.1 s.
 - **1.1.2:** your target's checks are tested again (melee "in range" beyond 28 yd, Auto Shot "out of range" at 10–28 yd), every 0.1 s, together with the plate checks for its unit; the 12-mob rule stays off for the target's own checks.
