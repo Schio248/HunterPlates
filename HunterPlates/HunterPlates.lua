@@ -1,4 +1,4 @@
--- HunterPlates 1.3.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.3.1 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -617,6 +617,7 @@ release = function(p)
   p:Hide()
   p:ClearAllPoints()
   p:SetParent(UIParent)
+  pcall(p.SetIgnoreParentAlpha, p, false)
   p:SetScale(1)
   p:SetAlpha(1)
   p.body:SetAlpha(1)
@@ -1382,6 +1383,9 @@ local function onAdded(unit)
   local guid = plain(UnitGUID, unit)
   p.guid = type(guid) == "string" and guid or nil
   p:SetParent(plate)
+  -- The game dims its plate frames (not targeted, far, behind walls). Ours
+  -- ignore that; only the "Opacity out of range" setting fades them (1.3.1).
+  pcall(p.SetIgnoreParentAlpha, p, true)
   pcall(p.SetFrameStrata, p, plate:GetFrameStrata())
   p:SetScale(opts.size)
   p.pill:SetScale(opts.labelSize)
@@ -1742,7 +1746,7 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.3.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.3.1 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
   add(("settings: plate size %d%%, range on %s, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, neutral/tapped colors %s; game menu entry %s"):format(
@@ -1756,6 +1760,12 @@ local function probe()
   add(("APIs: UnitHealthPercent %s, CurveConstants %s, AbbreviateNumbers %s, StatusBar easing %s, SetAlphaFromBoolean %s, clipping %s"):format(
     yesno(UnitHealthPercent), yesno(api("CurveConstants.ScaleTo100")), yesno(AbbreviateNumbers), yesno(INTERP),
     yesno(t.SetAlphaFromBoolean), yesno(UIParent.SetClipsChildren)))
+  local gc = api("C_CVar.GetCVar") or GetCVar
+  local cv = {}
+  for _, k in ipairs({ "nameplateMinAlpha", "nameplateMaxAlpha", "nameplateSelectedAlpha", "nameplateNotSelectedAlpha", "nameplateOccludedAlphaMult" }) do
+    cv[#cv + 1] = k .. " " .. tostring(plain(gc, k))
+  end
+  add("the game's plate transparency settings: " .. table.concat(cv, ", "))
   local hasT = plain(UnitExists, "target")
   if not candSets then buildCands() end
   local abl = {}
@@ -1810,6 +1820,12 @@ local function probe()
       local af = uf and uf.AurasFrame
       add(("Blizzard's debuff frame on the target plate: AurasFrame %s, shown parts %d"):format(yesno(type(af) == "table"),
         type(af) == "table" and countShown(af, 3) or 0))
+      local okA, ba = pcall(plate.GetAlpha, plate)
+      local ourT = ptok and active[ptok]
+      local okI, ign = false, nil
+      if ourT then okI, ign = pcall(ourT.IsIgnoringParentAlpha, ourT) end
+      add(("target plate transparency: the game's plate %s, HunterPlates plate ignores it %s"):format(
+        (okA and not isSecret(ba)) and ("%.2f"):format(ba) or "?", (okI and not isSecret(ign)) and yesno(ign) or "?"))
       add("target plate position: " .. screenPos(plate))
       local ourP = ptok and active[ptok]
       add("HunterPlates plate position: " .. (ourP and screenPos(ourP) or "no HunterPlates plate on the target"))
