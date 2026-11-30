@@ -1,4 +1,4 @@
--- HunterPlates 1.4.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.5.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -10,7 +10,7 @@
 --    spell range checks, as the bar's border color and/or a label under the
 --    bar (setting). Beyond Auto Shot range (35 yd) the plate fades to 70%.
 --  * Settings (/hplates options, or the game's Options -> AddOns): plate size,
---    where the range shows, range label size, opacity out of range, bar text,
+--    where the range shows, border thickness, range label size, opacity out of range, bar text,
 --    number format, damage effect, death effect, neutral/tapped colors.
 --  * Debuffs: Blizzard's own debuff icons (the game draws them and their
 --    timers) stay visible above the plate; setting.
@@ -207,6 +207,7 @@ local OPTIONS = {
   { key = "size", label = "Plate size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
   { key = "rangeShow", label = "Range shows on", default = "border",
     choices = { { "border", "Border" }, { "label", "Label" }, { "both", "Border and label" } } },
+  { key = "borderSize", label = "Border thickness", min = 1, max = 6, step = 1, default = 2, unit = "px" },
   { key = "labelSize", label = "Range label size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
   { key = "fade", label = "Opacity out of range", min = 0.2, max = 1.0, step = 0.05, default = 0.7, percent = true },
   { key = "hpText", label = "Bar text", default = "both",
@@ -637,6 +638,17 @@ local function fixLevels(p)
   p.fx:SetFrameLevel(L + 9)
 end
 
+-- Border thickness (borderSize setting); the target rim sits 1 px outside it.
+local function applyBorder(p)
+  local s = opts.borderSize
+  p.border:ClearAllPoints()
+  p.border:SetPoint("TOPLEFT", p.bar, "TOPLEFT", -s, s)
+  p.border:SetPoint("BOTTOMRIGHT", p.bar, "BOTTOMRIGHT", s, -s)
+  p.targetRim:ClearAllPoints()
+  p.targetRim:SetPoint("TOPLEFT", p.bar, "TOPLEFT", -s - 1, s + 1)
+  p.targetRim:SetPoint("BOTTOMRIGHT", p.bar, "BOTTOMRIGHT", s + 1, -s - 1)
+end
+
 local function acquire()
   local p = table.remove(pool) or newPlate()
   p.inPool = false
@@ -963,6 +975,7 @@ local function makeCopy(p)
   copyText(p.hpText, c.hpText)
   copyText(p.pctText, c.pctText)
   applyBarText(c)
+  applyBorder(c)
   c.border:SetVertexColor(p.border:GetVertexColor())
   c.level:SetText(p.level:GetText() or "")
   c.level:SetTextColor(p.level:GetTextColor())
@@ -1452,6 +1465,7 @@ local function onAdded(unit)
   fixLevels(p)
   setInfo(p, unit)
   applyBarText(p)
+  applyBorder(p)
   updateHealth(p, unit, true)
   if debugOn then p.dbg:Show() end
   updateTarget(p, unit)
@@ -1585,6 +1599,7 @@ local function demoSpawn()
   p.pill:SetScale(opts.labelSize)
   p.pill2:SetScale(opts.labelSize)
   applyBarText(p)
+  applyBorder(p)
   fixLevels(p)
   p.name:SetText("Training Boar")
   p.name:SetTextColor(1, 1, 1)
@@ -1790,11 +1805,11 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.4.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.5.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%%, range on %s, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, neutral/tapped colors %s; game menu entry %s"):format(
-    floor(opts.size * 100 + 0.5), opts.rangeShow, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
+  add(("settings: plate size %d%%, range on %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, neutral/tapped colors %s; game menu entry %s"):format(
+    floor(opts.size * 100 + 0.5), opts.rangeShow, opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
     opts.hpText, opts.numFormat, opts.damageFx and "on" or "off", opts.deathFx and "on" or "off",
     opts.debuffs and "on" or "off", opts.reactionColors and "on" or "off", tostring(gameMenu)))
   local t = UIParent:CreateTexture()
@@ -1949,11 +1964,13 @@ local APPLY = {
       if not ok then reportError("applying a setting", err) end
     end
   end,
+  borderSize = function() eachPlate(applyBorder) end,
   numFormat = function() eachPlate(function(p) if not p.secret and p.hp and p.hmax then setText(p, p.hp, p.hmax) end end) end,
 }
 
 local function fmtOption(o, v)
   if o.percent then return ("%d%%"):format(floor(v * 100 + 0.5)) end
+  if o.unit then return ("%g %s"):format(v, o.unit) end
   return ("%g"):format(v)
 end
 
@@ -2152,7 +2169,7 @@ end
 
 ------------------------------------------------------------------ slash command
 local function help()
-  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, opacity, bar text, effects, debuffs, colors")
+  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors")
   say("/hplates test - preview plate: hits, range bands, fade and death")
   say("/hplates test hidden - the same preview through the hidden-health code path")
   say("/hplates probe - window with what this client allows and recent notes; Ctrl+C copies it")

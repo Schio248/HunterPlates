@@ -1,4 +1,4 @@
-HunterPlates 1.4.0 - quick guide
+HunterPlates 1.5.0 - quick guide
 ================================
 Enemy nameplates for hunters on WoW: Forever.
 
@@ -55,7 +55,8 @@ The border around the bar shows the range in color:
   gray    Out of range     too far to shoot; the plate fades a bit
 
 In /hplates options it can also show as a label under the bar (or both),
-and you set the label size and how much far plates fade.
+and you set the border thickness, the label size and how much far
+plates fade.
 
 Melee needs Wing Clip or Mongoose Bite learned. Until then, mobs
 close to you count as "Too close" (red).
