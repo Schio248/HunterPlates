@@ -1,4 +1,4 @@
--- HunterPlates 1.9.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.9.1 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -1794,14 +1794,48 @@ local function onFaction(unit)
   end
 end
 
+-- The unit of a Blizzard plate (nameplate1, nameplate2, ...). Build 71139
+-- gives no readable namePlateUnitToken on the plate (1.9.0 probe), so the
+-- nameplate1-40 units are asked for their plate as well (1.9.1).
+local MAX_PLATE_UNITS = 40
+local function plateUnit(plate)
+  if type(plate) ~= "table" then return nil, "no plate" end
+  local tok = plate.namePlateUnitToken
+  if isPlateUnit(tok) then return tok, "the plate's field" end
+  local uf = plate.UnitFrame
+  tok = type(uf) == "table" and uf.unit or nil
+  if isPlateUnit(tok) then return tok, "Blizzard's unit frame" end
+  local getPlate = api("C_NamePlate.GetNamePlateForUnit")
+  if getPlate then
+    for i = 1, MAX_PLATE_UNITS do
+      local u = "nameplate" .. i
+      local ok, pl = pcall(getPlate, u, issecure and issecure() or false)
+      if ok and pl ~= nil and not isSecret(pl) and pl == plate then return u, "the plate list" end
+    end
+  end
+  return nil, "not found"
+end
+
+-- Plates already on screen (login, reload, /hplates on).
 local function scanPlates()
   local getAll = api("C_NamePlate.GetNamePlates")
-  if not getAll then return end
-  local ok, list = pcall(getAll, issecure and issecure() or false)
-  if not ok or type(list) ~= "table" then return end
-  for _, plate in ipairs(list) do
-    local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
-    if isPlateUnit(unit) and not active[unit] then onAdded(unit) end
+  if getAll then
+    local ok, list = pcall(getAll, issecure and issecure() or false)
+    if ok and type(list) == "table" then
+      for _, plate in ipairs(list) do
+        local unit = plate.namePlateUnitToken or (plate.UnitFrame and plate.UnitFrame.unit)
+        if isPlateUnit(unit) and not active[unit] then onAdded(unit) end
+      end
+    end
+  end
+  local getPlate = api("C_NamePlate.GetNamePlateForUnit")
+  if not getPlate then return end
+  for i = 1, MAX_PLATE_UNITS do   -- 1.9.1: without the plate's field
+    local unit = "nameplate" .. i
+    if not active[unit] then
+      local ok, plate = pcall(getPlate, unit, issecure and issecure() or false)
+      if ok and plate ~= nil and not isSecret(plate) then onAdded(unit) end
+    end
   end
 end
 
@@ -2026,7 +2060,7 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.9.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.9.1 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
   add(("settings: plate size %d%%, name size %d pt, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s"):format(
@@ -2055,8 +2089,12 @@ local function probe()
   add("action bars: " .. (#abl > 0 and table.concat(abl, ", ") or "no range spell found on the action bars")
     .. (ACTION_RANGE and "" or " (client has no action range check)"))
   local tplate = hasT and plain(api("C_NamePlate.GetNamePlateForUnit"), "target", issecure and issecure() or false)
-  local ptok = tplate and tplate.namePlateUnitToken
-  if not isPlateUnit(ptok) then ptok = nil end
+  local ptok, psrc = plateUnit(tplate)
+  if not ptok and tplate then
+    for u, p in pairs(active) do
+      if p.isTarget then ptok, psrc = u, "HunterPlates' target mark" end
+    end
+  end
   add("range checks in order of use, with their answer for the current target:")
   for _, tk in ipairs({ "target", "plate" }) do
     add(tk == "target" and " for the target's plate:" or " for other plates:")
@@ -2072,6 +2110,7 @@ local function probe()
     add(("target: health %s / %s, dead %s, attackable %s, GUID %s"):format(show(UnitHealth, "target"),
       show(UnitHealthMax, "target"), show(UnitIsDead, "target"), show(UnitCanAttack, "player", "target"),
       (plain(UnitGUID, "target") and "readable") or "not readable"))
+    add("the target's plate unit: " .. (ptok and ("%s (from %s)"):format(ptok, psrc) or ("not found (" .. tostring(psrc) .. ")")))
     add("the target is targeting you: " .. show(UnitIsUnit, "targettarget", "player"))
     add(("the target's cast: UnitCastingInfo %s, UnitChannelInfo %s"):format(show(UnitCastingInfo, "target"), show(UnitChannelInfo, "target")))
     add(("target interact distance: 1 %s, 2 %s, 3 %s, 4 %s"):format(show(CheckInteractDistance, "target", 1),

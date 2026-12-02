@@ -1,4 +1,4 @@
-# HunterPlates 1.9.0
+# HunterPlates 1.9.1
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -150,6 +150,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.7.0: 188 offline tests: plus name size (10 pt default, 14 pt live with the skull, new plates, the 16 pt limit, Reset, the death copy), the aggro marker (a mob on you, on your pet, on nobody, turning to you and away within 0.1 s, a hidden yes and no answer, the name's room, the checkbox, the probe line, no marker on the death copy).
 - 1.8.0: 205 offline tests: plus the name size on targeted and untargeted mobs (swapping with the target, both death copies), Blizzard's cast bar (visible by default, drawn above the plate and raised again, the checkbox off and on without touching the debuff icons and the other way round, both parts restored when the plate goes, the probe's cast bar lines).
 - 1.9.0: 212 offline tests: the aggro tests for side lines (both sides, 3 lines fanning out, 1 px outside the rim and moving with the border, a mob on you, your pet or nobody, turning, hidden yes and no answers), the "!" box and Off, the name's room, the old saved checkbox becoming Off, no aggro on death copies.
+- 1.9.1: 221 offline tests: plus plates whose `namePlateUnitToken` can't be read (build 71139): the probe finds the target's plate unit from the plate list and fills its plate checks and HunterPlates plate lines, `/hplates on` picks up both plates again, the field is still used when it is there.
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -176,10 +177,12 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - In game, 1.6.0 (friend): neutral mobs red (the neutral/tapped colors setting is off by default); names small unless the mob is targeted (the game likely draws the targeted plate bigger).
 - 1.7.0: not reported back yet.
 - 1.8.0: not reported back yet.
-- 1.9.0: **not yet tested in game**.
+- In game, 1.9.0 probe (build 71139, out of combat): no Lua errors, 4 plates. The target plate's `namePlateUnitToken` wasn't readable, so the probe's plate checks showed "-" and it said there was no HunterPlates plate on the target (the probe's blind spot, fixed in 1.9.1). Blizzard's debuff frame was 142.5 x 53.2 at frame level 113 and the cast bar container 124.2 x 12.5 at level 2, both without anchor points.
+- 1.9.1: **not yet tested in game**.
 
 ## Changes
 
+- **1.9.1:** `/hplates probe` and the scan for plates already on screen (login, reload, `/hplates on`) find a plate's unit without its `namePlateUnitToken` (asking nameplate1–40); the probe shows the target's plate unit and where it came from.
 - **1.9.0:** aggro shown as red side lines by default (setting: Side lines, "!" box, Off).
 - **1.8.0:** name size only for mobs you haven't targeted (your target keeps 10 pt); Blizzard's cast bar with its spell icon shown under the plate (setting); `/hplates probe` shows the cast bar's size and anchor and the target's cast answers.
 - **1.7.0:** Name size setting (8–16 pt); aggro marker while the mob targets you (setting); `/hplates probe` shows whether the target targets you.

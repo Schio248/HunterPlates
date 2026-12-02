@@ -1,4 +1,4 @@
-HunterPlates 1.9.0 - quick guide
+HunterPlates 1.9.1 - quick guide
 ================================
 Enemy nameplates for hunters on WoW: Forever.
 
