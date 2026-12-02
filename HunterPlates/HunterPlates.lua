@@ -1,4 +1,4 @@
--- HunterPlates 1.11.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.12.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -13,7 +13,7 @@
 --    name size and level size (your target, other mobs), cast bar size, where the range shows, border thickness, range label size, opacity out of range, bar text,
 --    number format, damage effect (full, simple, off), death effect,
 --    neutral/tapped colors, class colors for enemy players, aggro (red side lines or a "!" while the mob targets you),
---    Blizzard's cast bar with its spell icon.
+--    Blizzard's cast bar with its spell icon, minimap button.
 --  * Debuffs: Blizzard's own debuff icons (the game draws them and their
 --    timers) stay visible, drawn above HunterPlates' plate; setting. Addons
 --    can't read debuffs in combat on Forever (build 71139: "Auras cannot be
@@ -235,6 +235,7 @@ local OPTIONS = {
   { key = "deathFx", label = "Death effect", toggle = true, default = true },
   { key = "reactionColors", label = "Neutral yellow, tapped gray (off: all red)", toggle = true, default = false },
   { key = "classColors", label = "Class colors for enemy players", toggle = true, default = true },
+  { key = "minimapButton", label = "Minimap button", toggle = true, default = true },
 }
 local opts = {}
 for _, o in ipairs(OPTIONS) do opts[o.key] = o.default end
@@ -276,6 +277,7 @@ local function setOption(key, v)
 end
 
 local registerGameMenu, gameMenu  -- set in the options section
+local applyMinimapButton, mmAngle, mmButton   -- set in the minimap button section
 local pool, copyPool = {}, {}   -- live plate frames / death copies
 local copyOn = {}               -- Blizzard base plate -> death copy pinned to it
 local copiesOut, errorsSeen = 0, 0
@@ -409,8 +411,10 @@ end
 -- invisible, and the game draws it itself, hidden values included. Each gets
 -- its own settings back when the plate goes or its setting is turned off.
 local KEEP = { { field = "AurasFrame", opt = "debuffs" }, { field = "CastBarsContainer", opt = "castBar" } }
-local kept = {}   -- unit -> field -> { frame, field, orig (its own IgnoreParentAlpha), level, strata, scale }
+local kept = {}   -- unit -> field -> { frame, field, orig (its own IgnoreParentAlpha), level, strata, scale, ... }
 local KEEP_SCALE = { CastBarsContainer = "castBarSize" }   -- kept part -> its size setting (1.10.0)
+local keptOf = setmetatable({}, { __mode = "k" })   -- kept frame -> its entry now
+local watchedBars = setmetatable({}, { __mode = "k" })   -- cast bars whose relayout HunterPlates watches
 
 local function blizzPart(uf, field)
   local f = type(uf) == "table" and uf[field]
@@ -425,6 +429,19 @@ local function showPart(unit, uf, field)
   if not kept[unit][field] then
     local ok, orig = pcall(f.IsIgnoringParentAlpha, f)
     kept[unit][field] = { frame = f, field = field, orig = (ok and not isSecret(orig) and orig) and true or false }
+  end
+  keptOf[f] = kept[unit][field]
+  -- The game lays its plate out again (new unit, display settings): its cast
+  -- bar's ApplyStyleAndAnchoring runs right after the container got the
+  -- game's anchors back. Noted here; sizeKept pins it again.
+  local cb = f.castBar
+  if KEEP_SCALE[field] and type(cb) == "table" and type(cb.ApplyStyleAndAnchoring) == "function"
+    and not watchedBars[cb] and hooksecurefunc then
+    watchedBars[cb] = true
+    pcall(hooksecurefunc, cb, "ApplyStyleAndAnchoring", function()
+      local e = keptOf[f]
+      if e then e.relayout = true end
+    end)
   end
   if hiddenSet[f] then          -- hidden earlier (setting was off): make it visible again
     hiddenSet[f] = nil
@@ -441,10 +458,25 @@ local function hidePart(unit, field)
   local a = u and u[field]
   if not a then return end
   u[field] = nil
-  pcall(a.frame.SetIgnoreParentAlpha, a.frame, a.orig)
-  if a.strata then pcall(a.frame.SetFrameStrata, a.frame, a.strata) end
-  if a.level then pcall(a.frame.SetFrameLevel, a.frame, a.level) end
-  if a.scale ~= nil then pcall(a.frame.SetScale, a.frame, a.scale or 1) end
+  local f = a.frame
+  if keptOf[f] == a then keptOf[f] = nil end
+  pcall(f.SetIgnoreParentAlpha, f, a.orig)
+  if a.strata then pcall(f.SetFrameStrata, f, a.strata) end
+  if a.level then pcall(f.SetFrameLevel, f, a.level) end
+  if a.child and a.childLevel then pcall(a.child.SetFrameLevel, a.child, a.childLevel) end
+  if a.pinned then   -- the game's two anchors along its plate's bottom, as it sets them
+    local uf = f:GetParent()
+    local okU, uw = pcall(uf.GetWidth, uf)
+    pcall(f.ClearAllPoints, f)
+    if okU and not isSecret(uw) and type(uw) == "number" and uw > 0 and a.w then
+      local inset = (uw / (a.scale or 1) - a.w) / 2
+      pcall(f.SetPoint, f, "BOTTOMLEFT", uf, "BOTTOMLEFT", inset, 0)
+      pcall(f.SetPoint, f, "BOTTOMRIGHT", uf, "BOTTOMRIGHT", -inset, 0)
+    else
+      pcall(f.SetPoint, f, "TOP", uf, "BOTTOM", 0, a.h)
+    end
+  end
+  if a.scale ~= nil then pcall(f.SetScale, f, a.scale or 1) end
 end
 
 local function hideKept(unit)
@@ -463,9 +495,62 @@ local function keptSet(unit)
   return s
 end
 
+local function plainNum(v)
+  if not isSecret(v) and type(v) == "number" then return v end
+  return nil
+end
+
+-- Size of a kept part (cast bar size setting). The game pins its cast bar
+-- container's width to its plate with two anchors, so a scale alone grew only
+-- the spell name, icon and border, not the bar (1.10.0 in game). So the part
+-- hangs from one point, its top edge where the game puts it, with its own
+-- width: the scale grows all of it alike, downwards (1.12.0). At 100% and
+-- never moved, the game's own layout stays untouched. hidePart gives the game
+-- its two anchors back.
+local function sizeKept(a, f, k)
+  if a.scale == nil then
+    local okC, sc = pcall(f.GetScale, f)
+    sc = okC and plainNum(sc)
+    a.scale = (sc and sc > 0) and sc or false
+  end
+  local base = a.scale or 1
+  if not a.pinned and math.abs(k - 1) < 0.001 then return end
+  local uf = f:GetParent()
+  if type(uf) ~= "table" then return end
+  local relayout = a.relayout
+  if a.pinned and not relayout then   -- the game's anchors back without the hook (other client code)
+    local okN, n = pcall(f.GetNumPoints, f)
+    n = okN and plainNum(n)
+    if n and n ~= 1 then relayout = true end
+    local okP, pt = pcall(f.GetPoint, f, 1)
+    if okP and not isSecret(pt) and pt ~= nil and pt ~= "TOP" then relayout = true end
+  end
+  if not a.pinned or relayout then
+    local okW, w = pcall(f.GetWidth, f)
+    local okH, h = pcall(f.GetHeight, f)
+    local okC, cur = pcall(f.GetScale, f)
+    w, h, cur = okW and plainNum(w), okH and plainNum(h), okC and plainNum(cur)
+    if not (w and h and cur) or w <= 0 or h <= 0 or cur <= 0 then return end
+    a.w, a.h = w * cur / base, h   -- its width at its own scale (the game's anchors fix it on screen)
+    a.pinned, a.relayout, a.k = true, false, nil
+    pcall(f.SetWidth, f, a.w)
+  end
+  local okC, cur = pcall(f.GetScale, f)
+  cur = okC and plainNum(cur)
+  if a.k ~= k or not cur or math.abs(cur - base * k) > 0.001 then
+    pcall(f.ClearAllPoints, f)
+    pcall(f.SetPoint, f, "TOP", uf, "BOTTOM", 0, a.h / k)
+    pcall(f.SetScale, f, base * k)
+    a.k = k
+  end
+end
+
 -- Kept parts drawn above HunterPlates' plate, so the bar can't cover them
 -- (1.4.0 in game: it covered the debuff icons). Checked again every 0.1 s in
 -- case the game resets it; their own strata and level come back with hidePart.
+-- The cast bar inside its container has a fixed level of its own (100 in the
+-- game's code; the container itself stays at its parent's level, 2 in the
+-- 1.9.0 probe), so it is raised too (1.12.0).
 local function raiseKept(p, unit)
   for _, a in pairs(kept[unit] or {}) do
     local f = a.frame
@@ -481,17 +566,17 @@ local function raiseKept(p, unit)
     local want = p:GetFrameLevel() + 12
     local okL, lv = pcall(f.GetFrameLevel, f)
     if not okL or lv ~= want then pcall(f.SetFrameLevel, f, want) end
-    local so = KEEP_SCALE[a.field]
-    if so then   -- its size setting, on top of the game's own scale for it
-      if a.scale == nil then
-        local okC, sc = pcall(f.GetScale, f)
-        a.scale = (okC and not isSecret(sc) and type(sc) == "number" and sc > 0) and sc or false
+    local cb = KEEP_SCALE[a.field] and f.castBar
+    if type(cb) == "table" and cb.SetFrameLevel then
+      if a.childLevel == nil then
+        local okB, bl = pcall(cb.GetFrameLevel, cb)
+        a.child, a.childLevel = cb, (okB and plainNum(bl)) or false
       end
-      local wantS = (a.scale or 1) * opts[so]
-      local okG, cur = pcall(f.GetScale, f)
-      local same = okG and not isSecret(cur) and type(cur) == "number" and math.abs(cur - wantS) <= 0.001
-      if not same then pcall(f.SetScale, f, wantS) end
+      local okB, bl = pcall(cb.GetFrameLevel, cb)
+      if not okB or plainNum(bl) ~= want + 1 then pcall(cb.SetFrameLevel, cb, want + 1) end
     end
+    local so = KEEP_SCALE[a.field]
+    if so then sizeKept(a, f, opts[so]) end
   end
 end
 
@@ -1975,6 +2060,10 @@ local function demoStart(secret)
 end
 
 ------------------------------------------------------------------ /hplates probe
+-- In a do block: the file's main chunk is at Lua 5.1's limit of 200 local
+-- variables (1.12.0); only probe is needed outside.
+local probe
+do
 local function yesno(v) return v and "yes" or "no" end
 
 -- Debuffs: what the client gives addons (fields plain, hidden or missing).
@@ -2097,20 +2186,21 @@ local function showText(text)
   win.box:HighlightText()
 end
 
-local function probe()
+function probe()   -- the local declared above the block
   local L = {}
   local function add(line) L[#L + 1] = line end
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.11.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.12.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%% (your target %d%%), name size %d pt (your target %d pt), level size %d pt (your target %d pt), cast bar size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s"):format(
+  add(("settings: plate size %d%% (your target %d%%), name size %d pt (your target %d pt), level size %d pt (your target %d pt), cast bar size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s; minimap button %s"):format(
     floor(opts.size * 100 + 0.5), floor(opts.sizeTarget * 100 + 0.5), opts.nameSize, opts.nameSizeTarget, opts.levelSize, opts.levelSizeTarget,
     floor(opts.castBarSize * 100 + 0.5), opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
     opts.hpText, opts.numFormat, opts.damageStyle, opts.deathFx and "on" or "off",
-    opts.debuffs and "on" or "off", opts.castBar and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggroStyle, tostring(gameMenu)))
+    opts.debuffs and "on" or "off", opts.castBar and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggroStyle, tostring(gameMenu),
+    opts.minimapButton and (mmButton and ("on, at %d degrees"):format(floor(mmAngle() + 0.5)) or "on, not made") or "off"))
   local t = UIParent:CreateTexture()
   add(("APIs: issecretvalue %s, GetNamePlateForUnit %s, C_Spell.IsSpellInRange %s, IsSpellInRange %s, CheckInteractDistance %s, IsPlayerSpell %s"):format(
     yesno(issecretvalue), yesno(api("C_NamePlate.GetNamePlateForUnit")), yesno(api("C_Spell.IsSpellInRange")),
@@ -2217,10 +2307,15 @@ local function probe()
         local okW, w, h = pcall(f.GetSize, f)
         local okLv, lv = pcall(f.GetFrameLevel, f)
         local okSc, sc = pcall(f.GetScale, f)
-        add(("%s geometry: size %s x %s; points %s; Blizzard health bar %s x %s; frame level %s (HunterPlates plate %s); scale %s"):format(label,
+        local cbl = ""
+        if type(f.castBar) == "table" then
+          local okB, bl = pcall(f.castBar.GetFrameLevel, f.castBar)
+          cbl = "; the cast bar's own level " .. ((okB and plainNum(bl)) and tostring(bl) or "?")
+        end
+        add(("%s geometry: size %s x %s; points %s; Blizzard health bar %s x %s; frame level %s (HunterPlates plate %s); scale %s%s"):format(label,
           okW and num(w) or "?", okW and num(h) or "?", #pts > 0 and table.concat(pts, "; ") or "none",
           okH and num(hw) or "?", okH and num(hh) or "?", okLv and num(lv) or "?", ourG and tostring(ourG:GetFrameLevel()) or "-",
-          (okSc and not isSecret(sc) and type(sc) == "number") and ("%.2f"):format(sc) or "?"))
+          (okSc and not isSecret(sc) and type(sc) == "number") and ("%.2f"):format(sc) or "?", cbl))
       end
       local function state(label, field, f)
         local okI, ign, okAl, al = false, nil, false, nil
@@ -2269,6 +2364,7 @@ local function probe()
   for _, l in ipairs(diagLog) do add("  " .. l) end
   showText(table.concat(L, "\n"))
 end
+end   -- /hplates probe
 
 ------------------------------------------------------------------ /hplates options
 -- Resize the plates on screen (plate size settings).
@@ -2334,6 +2430,7 @@ local APPLY = {
   borderSize = function() eachPlate(applyBorder) end,
   nameSize = function() eachPlate(applyNameSize) end,
   nameSizeTarget = function() eachPlate(applyNameSize) end,
+  minimapButton = function() applyMinimapButton() end,
   aggroStyle = function() eachPlate(function(p, unit) updateAggro(p, unit); layoutName(p) end) end,
   numFormat = function() eachPlate(function(p) if not p.secret and p.hp and p.hmax then setText(p, p.hp, p.hmax) end end) end,
 }
@@ -2550,6 +2647,126 @@ registerGameMenu = function()
 end
 
 ------------------------------------------------------------------ slash command
+------------------------------------------------------------------ minimap button (1.12.0)
+-- A round button on the minimap's edge: a click opens or closes the settings,
+-- dragging moves it around the edge (angle saved in
+-- HunterPlatesDB.minimapAngle). The minimapButton setting hides it;
+-- /hplates minimap shows it again. Built like the usual minimap buttons
+-- (tracking border ring, 31 px), without libraries.
+local function toggleOptions()
+  if optWin and optWin:IsShown() then optWin:Hide() else openOptions() end
+end
+
+do   -- the file's main chunk is near Lua 5.1's limit of 200 local variables
+local MM_ICON = "Interface\\Icons\\INV_Weapon_Bow_07"
+local MM_ANGLE = 225   -- degrees, 0 = right, counterclockwise: bottom left
+local atan2 = math.atan2 or atan2
+
+mmAngle = function()
+  local a = type(HunterPlatesDB) == "table" and HunterPlatesDB.minimapAngle
+  if type(a) ~= "number" or a ~= a or a == math.huge or a == -math.huge then a = MM_ANGLE end
+  return a % 360
+end
+
+local function placeMinimapButton()
+  local b, mm = mmButton, Minimap
+  if not b or type(mm) ~= "table" then return end
+  local a = math.rad(mmAngle())
+  local x, y = math.cos(a), math.sin(a)
+  local shape = type(GetMinimapShape) == "function" and plain(GetMinimapShape) or "ROUND"
+  if shape == "SQUARE" then   -- square minimap: out to its edge
+    local m = mmax(math.abs(x), math.abs(y))
+    x, y = x / m, y / m
+  end
+  local w = plain(mm.GetWidth, mm)
+  if type(w) ~= "number" or w <= 0 then w = 140 end
+  local r = w / 2 + 5
+  b:ClearAllPoints()
+  b:SetPoint("CENTER", mm, "CENTER", x * r, y * r)
+end
+
+local function dragMinimapButton()
+  local mm = Minimap
+  local mx, my = mm:GetCenter()
+  local cx, cy = GetCursorPosition()
+  local s = mm:GetEffectiveScale()
+  if not (mx and my and cx and cy and s) or s == 0 or not atan2 then return end
+  local ang = math.deg(atan2(cy / s - my, cx / s - mx)) % 360
+  if type(HunterPlatesDB) ~= "table" then HunterPlatesDB = {} end
+  HunterPlatesDB.minimapAngle = floor(ang * 10 + 0.5) / 10
+  placeMinimapButton()
+end
+
+local function buildMinimapButton()
+  if mmButton or type(Minimap) ~= "table" then return end
+  local b = CreateFrame("Button", "HunterPlatesMinimapButton", Minimap)
+  b:SetSize(31, 31)
+  b:SetFrameStrata("MEDIUM")
+  b:SetFrameLevel(8)
+  if b.RegisterForClicks then b:RegisterForClicks("AnyUp") end
+  b:RegisterForDrag("LeftButton")
+  local hl = b:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+  hl:SetAllPoints(b)
+  local bg = b:CreateTexture(nil, "BACKGROUND")
+  bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+  bg:SetSize(20, 20)
+  bg:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -5)
+  local icon = b:CreateTexture(nil, "ARTWORK")
+  icon:SetTexture(MM_ICON)
+  icon:SetSize(17, 17)
+  icon:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -6)
+  if icon.SetTexCoord then icon:SetTexCoord(0.05, 0.95, 0.05, 0.95) end
+  local ring = b:CreateTexture(nil, "OVERLAY")
+  ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+  ring:SetSize(53, 53)
+  ring:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+  b.icon = icon
+  b:SetScript("OnClick", function()
+    if b.dragging then return end
+    local ok, err = pcall(toggleOptions)
+    if not ok then reportError("minimap button", err) end
+  end)
+  b:SetScript("OnDragStart", function(self)
+    self.dragging = true
+    if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end
+    self:SetScript("OnUpdate", function()
+      local ok, err = pcall(dragMinimapButton)
+      if not ok then self:SetScript("OnUpdate", nil); reportError("minimap button", err) end
+    end)
+  end)
+  b:SetScript("OnDragStop", function(self)
+    self:SetScript("OnUpdate", nil)
+    self.dragging = false
+  end)
+  b:SetScript("OnEnter", function(self)
+    if self.dragging or not GameTooltip then return end
+    pcall(function()
+      GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+      GameTooltip:SetText("HunterPlates")
+      GameTooltip:AddLine("Click: settings", 1, 1, 1)
+      GameTooltip:AddLine("Drag: move it around the minimap", 1, 1, 1)
+      GameTooltip:Show()
+    end)
+  end)
+  b:SetScript("OnLeave", function() if GameTooltip and GameTooltip.Hide then GameTooltip:Hide() end end)
+  mmButton = b
+  placeMinimapButton()
+end
+
+applyMinimapButton = function()
+  if opts.minimapButton then
+    buildMinimapButton()
+    if mmButton then
+      mmButton:Show()
+      placeMinimapButton()
+    end
+  elseif mmButton then
+    mmButton:Hide()
+  end
+end
+end   -- minimap button
+
 local function help()
   say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors, class colors, name and level size, aggro, cast bar")
   say("/hplates test - preview plate: hits, range bands, fade and death")
@@ -2557,6 +2774,7 @@ local function help()
   say("/hplates probe - window with what this client allows and recent notes; Ctrl+C copies it")
   say("/hplates debug - show the raw range answers under every plate")
   say("/hplates off | on - turn the plates off or on until /reload")
+  say("/hplates minimap - show the minimap button again")
 end
 
 SLASH_HUNTERPLATES1 = "/hplates"
@@ -2566,7 +2784,12 @@ local function slash(msg)
   if msg == "test" or msg == "test hidden" then
     if demo then demoStop(); say("preview stopped.") else demoStart(msg == "test hidden") end
   elseif msg == "options" or msg == "config" then
-    if optWin and optWin:IsShown() then optWin:Hide() else openOptions() end   -- the command opens and closes
+    toggleOptions()   -- the command opens and closes
+  elseif msg == "minimap" then
+    setOption("minimapButton", true)
+    applyMinimapButton()
+    if optWin and optWin.rows.minimapButton then optWin.rows.minimapButton.set(true) end
+    say("minimap button shown (drag it to move it; it can be hidden in /hplates options).")
   elseif msg == "probe" then
     probe()
   elseif msg == "debug" then
@@ -2628,6 +2851,8 @@ local function onEvent(_, event, unit)
     diag("loaded" .. (isHunter and "" or "; range bands are for hunters only"))
     local okM, errM = pcall(registerGameMenu)
     if not okM then gameMenu = "error"; diag("game menu entry failed: " .. tostring(errM)) end
+    local okB, errB = pcall(applyMinimapButton)
+    if not okB then diag("minimap button failed: " .. tostring(errB)) end
   elseif event == "PLAYER_ENTERING_WORLD" then
     scanPlates()
   end

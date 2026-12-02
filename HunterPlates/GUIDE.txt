@@ -1,4 +1,4 @@
-HunterPlates 1.11.0 - quick guide
+HunterPlates 1.12.0 - quick guide
 ================================
 Enemy nameplates for hunters on WoW: Forever.
 
@@ -87,6 +87,10 @@ COMMANDS
   /hplates probe      diagnostic window for bug reports
   /hplates debug      raw range answers under every plate;
                       type it again to hide them
+  /hplates minimap    show the minimap button again
+
+The round bow button on the minimap opens the settings too. Drag it
+to move it around the minimap; it can be hidden in /hplates options.
 
 
 SOMETHING WRONG?
