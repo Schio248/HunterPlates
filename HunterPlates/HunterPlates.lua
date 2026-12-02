@@ -1,4 +1,4 @@
--- HunterPlates 1.7.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.8.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -12,8 +12,9 @@
 --  * Settings (/hplates options, or the game's Options -> AddOns): plate size,
 --    where the range shows, border thickness, range label size, opacity out of range, bar text,
 --    number format, damage effect (full, simple, off), death effect,
---    neutral/tapped colors, class colors for enemy players, name size,
---    aggro marker (a red "!" while the mob targets you).
+--    neutral/tapped colors, class colors for enemy players, name size of
+--    untargeted mobs, aggro marker (a red "!" while the mob targets you),
+--    Blizzard's cast bar with its spell icon.
 --  * Debuffs: Blizzard's own debuff icons (the game draws them and their
 --    timers) stay visible, drawn above HunterPlates' plate; setting. Addons
 --    can't read debuffs in combat on Forever (build 71139: "Auras cannot be
@@ -48,6 +49,7 @@ local SPARK_EVERY = 0.03       -- seconds between sparks while draining
 local SPARKS, SHARDS = 12, 18
 local RANGE_TICK = 0.1         -- seconds between range checks
 local PILL_H, PILL_FONT = 18, 13  -- range label height and text size at 100%
+local TARGET_NAME_SIZE = 10      -- the target's name; the nameSize setting is for the others
 
 -- Spell IDs (classic ranks 1); names are looked up in the client's language.
 -- Each spell is checked by its highest known rank ID and by name. Measured in
@@ -210,7 +212,7 @@ local ticking = {}    -- plates that need the per-frame update
 -- toggle row and a button that steps through the choices per choices row.
 local OPTIONS = {
   { key = "size", label = "Plate size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
-  { key = "nameSize", label = "Name size", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
+  { key = "nameSize", label = "Name size (mobs you haven't targeted)", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
   { key = "rangeShow", label = "Range shows on", default = "border",
     choices = { { "border", "Border" }, { "label", "Label" }, { "both", "Border and label" } } },
   { key = "rangeTargetOnly", label = "Range only on my target", toggle = true, default = false },
@@ -224,6 +226,7 @@ local OPTIONS = {
     choices = { { "full", "Full" }, { "simple", "Simple (no sparks)" }, { "off", "Off" } } },
   { key = "deathFx", label = "Death effect", toggle = true, default = true },
   { key = "debuffs", label = "Debuffs above the plate (Blizzard's icons)", toggle = true, default = true },
+  { key = "castBar", label = "Cast bar under the plate (Blizzard's)", toggle = true, default = true },
   { key = "aggro", label = "Aggro marker (the mob targets you)", toggle = true, default = true },
   { key = "reactionColors", label = "Neutral yellow, tapped gray (off: all red)", toggle = true, default = false },
   { key = "classColors", label = "Class colors for enemy players", toggle = true, default = true },
@@ -351,13 +354,14 @@ local function hideRegion(r, list)
 end
 
 -- Parts below f that ignore their parent's alpha (alpha 0 on f does not reach them).
--- keep: a frame (Blizzard's debuff frame) left alone with everything in it.
+-- keep: a set of frames (Blizzard's debuff frame, cast bar) left alone with
+-- everything in them.
 local function hideAlphaIgnorers(f, list, depth, keep)
   if depth > 6 then return end
   local ok, kids = pcall(function() return { f:GetChildren() } end)
   if ok then
     for _, k in ipairs(kids) do
-      if k ~= keep then
+      if not (keep and keep[k]) then
         local okI, ign = pcall(k.IsIgnoringParentAlpha, k)
         if okI and not isSecret(ign) and ign then hideRegion(k, list) end
         hideAlphaIgnorers(k, list, depth + 1, keep)
@@ -388,67 +392,88 @@ local function hideParts(plate, ours, list)
   if ok then for _, k in ipairs(kids) do hideRegion(k, list) end end
 end
 
--- Blizzard's debuff icons: the UnitFrame's AurasFrame ignores its parent's
+-- Blizzard parts kept visible above HunterPlates' plate: its debuff icons
+-- (AurasFrame, debuffs setting) and its cast bar with the spell icon
+-- (CastBarsContainer, castBar setting). Each ignores its parent's
 -- transparency, so it stays visible while the rest of Blizzard's plate is
--- invisible. The game draws the icons and their timers itself, hidden values
--- included. Its own setting is put back when the plate goes.
-local auraShown = {}   -- unit -> { frame = AurasFrame, orig = its own IgnoreParentAlpha }
+-- invisible, and the game draws it itself, hidden values included. Each gets
+-- its own settings back when the plate goes or its setting is turned off.
+local KEEP = { { field = "AurasFrame", opt = "debuffs" }, { field = "CastBarsContainer", opt = "castBar" } }
+local kept = {}   -- unit -> field -> { frame, orig (its own IgnoreParentAlpha), level, strata }
 
-local function aurasFrameOf(uf)
-  local af = type(uf) == "table" and uf.AurasFrame
-  if type(af) == "table" and af.SetIgnoreParentAlpha then return af end
+local function blizzPart(uf, field)
+  local f = type(uf) == "table" and uf[field]
+  if type(f) == "table" and f.SetIgnoreParentAlpha then return f end
   return nil
 end
 
-local function showAuras(unit, uf)
-  local af = aurasFrameOf(uf)
-  if not af then return nil end
-  if not auraShown[unit] then
-    local ok, orig = pcall(af.IsIgnoringParentAlpha, af)
-    auraShown[unit] = { frame = af, orig = (ok and not isSecret(orig) and orig) and true or false }
+local function showPart(unit, uf, field)
+  local f = blizzPart(uf, field)
+  if not f then return nil end
+  kept[unit] = kept[unit] or {}
+  if not kept[unit][field] then
+    local ok, orig = pcall(f.IsIgnoringParentAlpha, f)
+    kept[unit][field] = { frame = f, orig = (ok and not isSecret(orig) and orig) and true or false }
   end
-  if hiddenSet[af] then          -- hidden earlier (setting was off): make it visible again
-    hiddenSet[af] = nil
+  if hiddenSet[f] then          -- hidden earlier (setting was off): make it visible again
+    hiddenSet[f] = nil
     hookBusy = true
-    pcall(af.SetAlpha, af, origAlpha[af] or 1)
+    pcall(f.SetAlpha, f, origAlpha[f] or 1)
     hookBusy = false
   end
-  pcall(af.SetIgnoreParentAlpha, af, true)
-  return af
+  pcall(f.SetIgnoreParentAlpha, f, true)
+  return f
 end
 
-local function hideAuras(unit)
-  local a = auraShown[unit]
+local function hidePart(unit, field)
+  local u = kept[unit]
+  local a = u and u[field]
   if not a then return end
-  auraShown[unit] = nil
+  u[field] = nil
   pcall(a.frame.SetIgnoreParentAlpha, a.frame, a.orig)
   if a.strata then pcall(a.frame.SetFrameStrata, a.frame, a.strata) end
   if a.level then pcall(a.frame.SetFrameLevel, a.frame, a.level) end
 end
 
--- Blizzard's debuff frame drawn above HunterPlates' plate, so the bar can't
--- cover the icons (1.4.0 in game: it did). Checked again every 0.1 s in case
--- the game resets it; its own strata and level come back with hideAuras.
-local function raiseAuras(p, unit)
-  local a = auraShown[unit]
-  if not a then return end
-  local af = a.frame
-  if a.level == nil then
-    local okL, lv = pcall(af.GetFrameLevel, af)
-    local okS, st = pcall(af.GetFrameStrata, af)
-    a.level = (okL and type(lv) == "number") and lv or false
-    a.strata = (okS and type(st) == "string") and st or false
+local function hideKept(unit)
+  local u = kept[unit]
+  if not u then return end
+  local fields = {}
+  for field in pairs(u) do fields[#fields + 1] = field end
+  for _, field in ipairs(fields) do hidePart(unit, field) end
+  kept[unit] = nil
+end
+
+-- The frames kept visible for unit, as a set for hideAlphaIgnorers.
+local function keptSet(unit)
+  local s = {}
+  for _, a in pairs(kept[unit] or {}) do s[a.frame] = true end
+  return s
+end
+
+-- Kept parts drawn above HunterPlates' plate, so the bar can't cover them
+-- (1.4.0 in game: it covered the debuff icons). Checked again every 0.1 s in
+-- case the game resets it; their own strata and level come back with hidePart.
+local function raiseKept(p, unit)
+  for _, a in pairs(kept[unit] or {}) do
+    local f = a.frame
+    if a.level == nil then
+      local okL, lv = pcall(f.GetFrameLevel, f)
+      local okS, st = pcall(f.GetFrameStrata, f)
+      a.level = (okL and type(lv) == "number") and lv or false
+      a.strata = (okS and type(st) == "string") and st or false
+    end
+    local ps = p:GetFrameStrata()
+    local okS, cur = pcall(f.GetFrameStrata, f)
+    if okS and cur ~= ps then pcall(f.SetFrameStrata, f, ps) end
+    local want = p:GetFrameLevel() + 12
+    local okL, lv = pcall(f.GetFrameLevel, f)
+    if not okL or lv ~= want then pcall(f.SetFrameLevel, f, want) end
   end
-  local ps = p:GetFrameStrata()
-  local okS, cur = pcall(af.GetFrameStrata, af)
-  if okS and cur ~= ps then pcall(af.SetFrameStrata, af, ps) end
-  local want = p:GetFrameLevel() + 12
-  local okL, lv = pcall(af.GetFrameLevel, af)
-  if not okL or lv ~= want then pcall(af.SetFrameLevel, af, want) end
 end
 
 local function restoreUnit(unit)
-  hideAuras(unit)
+  hideKept(unit)
   local list = blizz[unit]
   if not list then return end
   blizz[unit] = nil
@@ -782,9 +807,10 @@ local function layoutName(p)
   p.name:SetWidth(mmax(20, BAR_W - lw - aw))
 end
 
--- Name and level text size (nameSize setting); the death skull follows.
+-- Name and level text size: the nameSize setting for mobs you haven't
+-- targeted, TARGET_NAME_SIZE for your target; the death skull follows.
 local function applyNameSize(p)
-  local s = opts.nameSize
+  local s = p.isTarget and TARGET_NAME_SIZE or opts.nameSize
   pcall(p.name.SetFont, p.name, FONT, s, "OUTLINE")
   pcall(p.level.SetFont, p.level, FONT, s, "OUTLINE")
   p.skull:SetSize(s + 2, s + 2)
@@ -1064,7 +1090,6 @@ local function makeCopy(p)
   copyText(p.pctText, c.pctText)
   applyBarText(c)
   applyBorder(c)
-  applyNameSize(c)
   c.border:SetVertexColor(p.border:GetVertexColor())
   if p.border:IsShown() then c.border:Show() else c.border:Hide() end
   c.borderOn = p.borderOn
@@ -1095,6 +1120,7 @@ local function makeCopy(p)
     if okg then pcall(c.ghost.SetValue, c.ghost, gv) end
   end
   c.guid, c.isTarget, c.isPetTarget = p.guid, p.isTarget, p.isPetTarget
+  applyNameSize(c)
   c.lastHitT, c.band, c.removalT = p.lastHitT, p.band, p.removalT
   c.lx, c.ly, c.ls, c.posState = p.lx, p.ly, p.ls, p.posState
   c.alpha, c.targetAlpha = p.alpha, p.alpha
@@ -1560,6 +1586,7 @@ local function updateTarget(p, unit)
   local was = p.isTarget
   p.isTarget = plain(UnitIsUnit, unit, "target") and true or false
   if not p.dying and p.isTarget then p.targetRim:Show() else p.targetRim:Hide() end
+  if was ~= p.isTarget and not p.dying then applyNameSize(p) end
   if was ~= p.isTarget and opts.rangeTargetOnly and not p.dying and not p.bandSecret and p.band ~= "init" then showBand(p) end
 end
 
@@ -1598,7 +1625,13 @@ local function onAdded(unit)
   local uf = plate.UnitFrame
   if type(uf) == "table" and uf ~= p then
     hideRegion(uf, list)
-    local keep = opts.debuffs and showAuras(unit, uf) or nil
+    local keep = {}
+    for _, k in ipairs(KEEP) do
+      if opts[k.opt] then
+        local f = showPart(unit, uf, k.field)
+        if f then keep[f] = true end
+      end
+    end
     hideAlphaIgnorers(uf, list, 1, keep)
   else
     hideParts(plate, p, list)
@@ -1609,7 +1642,7 @@ local function onAdded(unit)
   blizz[unit] = list
   active[unit] = p
   fixLevels(p)
-  raiseAuras(p, unit)
+  raiseKept(p, unit)
   setInfo(p, unit)
   applyBarText(p)
   applyBorder(p)
@@ -1944,13 +1977,13 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.7.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.8.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%%, name size %d pt, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, neutral/tapped colors %s, class colors %s, aggro marker %s; game menu entry %s"):format(
+  add(("settings: plate size %d%%, name size %d pt, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro marker %s; game menu entry %s"):format(
     floor(opts.size * 100 + 0.5), opts.nameSize, opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
     opts.hpText, opts.numFormat, opts.damageStyle, opts.deathFx and "on" or "off",
-    opts.debuffs and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggro and "on" or "off", tostring(gameMenu)))
+    opts.debuffs and "on" or "off", opts.castBar and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggro and "on" or "off", tostring(gameMenu)))
   local t = UIParent:CreateTexture()
   add(("APIs: issecretvalue %s, GetNamePlateForUnit %s, C_Spell.IsSpellInRange %s, IsSpellInRange %s, CheckInteractDistance %s, IsPlayerSpell %s"):format(
     yesno(issecretvalue), yesno(api("C_NamePlate.GetNamePlateForUnit")), yesno(api("C_Spell.IsSpellInRange")),
@@ -1991,6 +2024,7 @@ local function probe()
       show(UnitHealthMax, "target"), show(UnitIsDead, "target"), show(UnitCanAttack, "player", "target"),
       (plain(UnitGUID, "target") and "readable") or "not readable"))
     add("the target is targeting you: " .. show(UnitIsUnit, "targettarget", "player"))
+    add(("the target's cast: UnitCastingInfo %s, UnitChannelInfo %s"):format(show(UnitCastingInfo, "target"), show(UnitChannelInfo, "target")))
     add(("target interact distance: 1 %s, 2 %s, 3 %s, 4 %s"):format(show(CheckInteractDistance, "target", 1),
       show(CheckInteractDistance, "target", 2), show(CheckInteractDistance, "target", 3), show(CheckInteractDistance, "target", 4)))
     local plate = plain(api("C_NamePlate.GetNamePlateForUnit"), "target", issecure and issecure() or false)
@@ -2023,37 +2057,51 @@ local function probe()
         okIA, ignA = pcall(af.IsIgnoringParentAlpha, af)
         okAA, alA = pcall(af.GetAlpha, af)
       end
-      if type(af) == "table" then
-        local function num(v)
-          if isSecret(v) then return "hidden" end
-          if type(v) == "number" then return ("%.1f"):format(v) end
-          return tostring(v)
-        end
-        local function who(f)
-          if type(f) ~= "table" then return tostring(f) end
-          if f == uf then return "UnitFrame" end
-          if uf and f == uf.healthBar then return "healthBar" end
-          if uf and f == uf.HealthBarsContainer then return "HealthBarsContainer" end
-          if uf and f == uf.name then return "name" end
-          if f == plate then return "the plate" end
-          local okN, n = pcall(f.GetName, f)
-          return (okN and type(n) == "string") and n or "another frame"
-        end
+      local function num(v)
+        if isSecret(v) then return "hidden" end
+        if type(v) == "number" then return ("%.1f"):format(v) end
+        return tostring(v)
+      end
+      local function who(f)
+        if type(f) ~= "table" then return tostring(f) end
+        if f == uf then return "UnitFrame" end
+        if uf and f == uf.healthBar then return "healthBar" end
+        if uf and f == uf.HealthBarsContainer then return "HealthBarsContainer" end
+        if uf and f == uf.name then return "name" end
+        if f == plate then return "the plate" end
+        local okN, n = pcall(f.GetName, f)
+        return (okN and type(n) == "string") and n or "another frame"
+      end
+      local hb = uf and (uf.healthBar or uf.HealthBarsContainer)
+      local okH, hw, hh = false, nil, nil
+      if type(hb) == "table" then okH, hw, hh = pcall(hb.GetSize, hb) end
+      local ourG = ptok and active[ptok]
+      local function geometry(label, f)
         local pts = {}
         for i = 1, 2 do
-          local okP, pt, rel, rp, x, y = pcall(af.GetPoint, af, i)
+          local okP, pt, rel, rp, x, y = pcall(f.GetPoint, f, i)
           if okP and pt then pts[#pts + 1] = ("%s to %s %s %s,%s"):format(tostring(pt), who(rel), tostring(rp), num(x), num(y)) end
         end
-        local okW, w, h = pcall(af.GetSize, af)
-        local hb = uf and (uf.healthBar or uf.HealthBarsContainer)
-        local okH, hw, hh = false, nil, nil
-        if type(hb) == "table" then okH, hw, hh = pcall(hb.GetSize, hb) end
-        local okLv, lv = pcall(af.GetFrameLevel, af)
-        local ourT = ptok and active[ptok]
-        add(("debuff frame geometry: size %s x %s; points %s; Blizzard health bar %s x %s; frame level %s (HunterPlates plate %s)"):format(
+        local okW, w, h = pcall(f.GetSize, f)
+        local okLv, lv = pcall(f.GetFrameLevel, f)
+        add(("%s geometry: size %s x %s; points %s; Blizzard health bar %s x %s; frame level %s (HunterPlates plate %s)"):format(label,
           okW and num(w) or "?", okW and num(h) or "?", #pts > 0 and table.concat(pts, "; ") or "none",
-          okH and num(hw) or "?", okH and num(hh) or "?", okLv and num(lv) or "?", ourT and tostring(ourT:GetFrameLevel()) or "-"))
+          okH and num(hw) or "?", okH and num(hh) or "?", okLv and num(lv) or "?", ourG and tostring(ourG:GetFrameLevel()) or "-"))
       end
+      local function state(label, field, f)
+        local okI, ign, okAl, al = false, nil, false, nil
+        if type(f) == "table" then
+          okI, ign = pcall(f.IsIgnoringParentAlpha, f)
+          okAl, al = pcall(f.GetAlpha, f)
+        end
+        add(("Blizzard's %s on the target plate: %s %s, shown parts %d, ignores its parent's transparency %s, alpha %s"):format(
+          label, field, yesno(type(f) == "table"), type(f) == "table" and countShown(f, 3) or 0,
+          (okI and not isSecret(ign)) and yesno(ign) or "?", (okAl and not isSecret(al)) and ("%.2f"):format(al) or "?"))
+      end
+      if type(af) == "table" then geometry("debuff frame", af) end
+      local cbc = uf and uf.CastBarsContainer
+      if type(cbc) == "table" then geometry("cast bar", cbc) end
+      state("cast bar", "CastBarsContainer", cbc)
       add(("Blizzard's debuff frame on the target plate: AurasFrame %s, shown parts %d, ignores its parent's transparency %s, alpha %s"):format(
         yesno(type(af) == "table"), type(af) == "table" and countShown(af, 3) or 0,
         (okIA and not isSecret(ignA)) and yesno(ignA) or "?", (okAA and not isSecret(alA)) and ("%.2f"):format(alA) or "?"))
@@ -2103,6 +2151,25 @@ local function applySize()
   if demo and demo.p and not demo.p.dying then demo.p:SetScale(1.3 * opts.size) end
 end
 
+-- A kept Blizzard part (debuffs, cast bar) turned on or off on every plate.
+local function applyKeep(field, opt)
+  for unit, p in pairs(active) do
+    local ok, err = pcall(function()
+      local uf = p.plateFrame and p.plateFrame.UnitFrame
+      if p.hideAll or type(uf) ~= "table" then return end
+      if opts[opt] then
+        showPart(unit, uf, field)
+        raiseKept(p, unit)
+      else
+        hidePart(unit, field)
+        -- hide it again if it ignores its parent by itself; the other kept part stays
+        if blizz[unit] then hideAlphaIgnorers(uf, blizz[unit], 1, keptSet(unit)) end
+      end
+    end)
+    if not ok then reportError("applying a setting", err) end
+  end
+end
+
 -- fn(p, unit) on every plate on screen and the preview plate (unit nil).
 local function eachPlate(fn)
   for unit, p in pairs(active) do
@@ -2124,22 +2191,8 @@ local APPLY = {
   rangeShow = function() eachPlate(function(p) if not p.bandSecret and p.band ~= "init" then showBand(p) end end) end,
   rangeTargetOnly = function() eachPlate(function(p) if not p.bandSecret and p.band ~= "init" then showBand(p) end end) end,
   hpText = function() eachPlate(applyBarText) end,
-  debuffs = function()
-    for unit, p in pairs(active) do
-      local ok, err = pcall(function()
-        local uf = p.plateFrame and p.plateFrame.UnitFrame
-        if p.hideAll or type(uf) ~= "table" then return end
-        if opts.debuffs then
-          showAuras(unit, uf)
-          raiseAuras(p, unit)
-        else
-          hideAuras(unit)
-          if blizz[unit] then hideAlphaIgnorers(uf, blizz[unit], 1) end   -- hide it again if it ignores its parent by itself
-        end
-      end)
-      if not ok then reportError("applying a setting", err) end
-    end
-  end,
+  debuffs = function() applyKeep("AurasFrame", "debuffs") end,
+  castBar = function() applyKeep("CastBarsContainer", "castBar") end,
   borderSize = function() eachPlate(applyBorder) end,
   nameSize = function() eachPlate(applyNameSize) end,
   aggro = function() eachPlate(function(p, unit) updateAggro(p, unit); layoutName(p) end) end,
@@ -2347,7 +2400,7 @@ end
 
 ------------------------------------------------------------------ slash command
 local function help()
-  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors, class colors, name size, aggro marker")
+  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors, class colors, name size, aggro marker, cast bar")
   say("/hplates test - preview plate: hits, range bands, fade and death")
   say("/hplates test hidden - the same preview through the hidden-health code path")
   say("/hplates probe - window with what this client allows and recent notes; Ctrl+C copies it")
@@ -2441,7 +2494,7 @@ local function updatePlate(p, unit)
   local list = blizz[unit]
   if list and p.hideAll and p.plateFrame then hideParts(p.plateFrame, p, list) end   -- parts made later
   remember(p)
-  raiseAuras(p, unit)
+  raiseKept(p, unit)
   updateRange(p, unit)
   updateAggro(p, unit)
 end

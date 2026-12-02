@@ -1,4 +1,4 @@
-HunterPlates 1.7.0 - quick guide
+HunterPlates 1.8.0 - quick guide
 ================================
 Enemy nameplates for hunters on WoW: Forever.
 
@@ -41,7 +41,10 @@ WHAT YOU SEE ON AN ENEMY PLATE
 - Your target has a white rim around its bar.
 - A small red "!" next to the name: that mob is attacking you
   (not your pet). Can be turned off.
-- The name size can be set in /hplates options.
+- The name size of mobs you haven't targeted can be set in
+  /hplates options.
+- What a mob is casting shows under its bar: the game's own cast bar
+  with the spell icon. Can be turned off.
 - Your debuffs on the mob show above the plate, with their timers
   (the game's own icons; can be turned off in /hplates options).
 - Enemy players show their class color. Mobs are red; in
