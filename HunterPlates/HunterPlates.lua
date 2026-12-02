@@ -1,4 +1,4 @@
--- HunterPlates 1.10.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.11.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -9,11 +9,10 @@
 --  * Range (hunters): Melee / Dead zone / Auto Shot range / Out of range, from
 --    spell range checks, as the bar's border color and/or a label under the
 --    bar (setting). Beyond Auto Shot range (35 yd) the plate fades to 70%.
---  * Settings (/hplates options, or the game's Options -> AddOns): plate size
---    and level size (your target, other mobs), cast bar size, where the range shows, border thickness, range label size, opacity out of range, bar text,
+--  * Settings (/hplates options, or the game's Options -> AddOns): plate size,
+--    name size and level size (your target, other mobs), cast bar size, where the range shows, border thickness, range label size, opacity out of range, bar text,
 --    number format, damage effect (full, simple, off), death effect,
---    neutral/tapped colors, class colors for enemy players, name size of
---    untargeted mobs, aggro (red side lines or a "!" while the mob targets you),
+--    neutral/tapped colors, class colors for enemy players, aggro (red side lines or a "!" while the mob targets you),
 --    Blizzard's cast bar with its spell icon.
 --  * Debuffs: Blizzard's own debuff icons (the game draws them and their
 --    timers) stay visible, drawn above HunterPlates' plate; setting. Addons
@@ -49,7 +48,6 @@ local SPARK_EVERY = 0.03       -- seconds between sparks while draining
 local SPARKS, SHARDS = 12, 18
 local RANGE_TICK = 0.1         -- seconds between range checks
 local PILL_H, PILL_FONT = 18, 13  -- range label height and text size at 100%
-local TARGET_NAME_SIZE = 10      -- the target's name; the nameSize setting is for the others
 
 -- Spell IDs (classic ranks 1); names are looked up in the client's language.
 -- Each spell is checked by its highest known rank ID and by name. Measured in
@@ -213,6 +211,7 @@ local ticking = {}    -- plates that need the per-frame update
 local OPTIONS = {
   { key = "sizeTarget", label = "Plate size: your target", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
   { key = "size", label = "Plate size: other mobs", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  { key = "nameSizeTarget", label = "Name size: your target", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
   { key = "nameSize", label = "Name size: other mobs", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
   { key = "levelSizeTarget", label = "Level size: your target", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
   { key = "levelSize", label = "Level size: other mobs", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
@@ -863,11 +862,11 @@ local function layoutName(p)
   p.name:SetWidth(mmax(20, BAR_W - lw - aw))
 end
 
--- Name and level text size. Name: the nameSize setting for mobs you haven't
--- targeted, TARGET_NAME_SIZE for your target. Level: levelSize and
--- levelSizeTarget (1.10.0); the death skull in its place follows it.
+-- Name and level text size: nameSizeTarget (1.11.0; before, a fixed 10 pt)
+-- and levelSizeTarget for your target, nameSize and levelSize for the
+-- others. The death skull in the level's place follows the level size.
 local function applyNameSize(p)
-  local s = p.isTarget and TARGET_NAME_SIZE or opts.nameSize
+  local s = p.isTarget and opts.nameSizeTarget or opts.nameSize
   local ls = p.isTarget and opts.levelSizeTarget or opts.levelSize
   pcall(p.name.SetFont, p.name, FONT, s, "OUTLINE")
   pcall(p.level.SetFont, p.level, FONT, ls, "OUTLINE")
@@ -2104,11 +2103,11 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.10.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.11.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%% (your target %d%%), name size %d pt, level size %d pt (your target %d pt), cast bar size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s"):format(
-    floor(opts.size * 100 + 0.5), floor(opts.sizeTarget * 100 + 0.5), opts.nameSize, opts.levelSize, opts.levelSizeTarget,
+  add(("settings: plate size %d%% (your target %d%%), name size %d pt (your target %d pt), level size %d pt (your target %d pt), cast bar size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s"):format(
+    floor(opts.size * 100 + 0.5), floor(opts.sizeTarget * 100 + 0.5), opts.nameSize, opts.nameSizeTarget, opts.levelSize, opts.levelSizeTarget,
     floor(opts.castBarSize * 100 + 0.5), opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
     opts.hpText, opts.numFormat, opts.damageStyle, opts.deathFx and "on" or "off",
     opts.debuffs and "on" or "off", opts.castBar and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggroStyle, tostring(gameMenu)))
@@ -2334,6 +2333,7 @@ local APPLY = {
   castBar = function() applyKeep("CastBarsContainer", "castBar") end,
   borderSize = function() eachPlate(applyBorder) end,
   nameSize = function() eachPlate(applyNameSize) end,
+  nameSizeTarget = function() eachPlate(applyNameSize) end,
   aggroStyle = function() eachPlate(function(p, unit) updateAggro(p, unit); layoutName(p) end) end,
   numFormat = function() eachPlate(function(p) if not p.secret and p.hp and p.hmax then setText(p, p.hp, p.hmax) end end) end,
 }
