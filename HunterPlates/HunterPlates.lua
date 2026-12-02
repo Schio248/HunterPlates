@@ -1,4 +1,4 @@
--- HunterPlates 1.12.1 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.13.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -10,7 +10,7 @@
 --    spell range checks, as the bar's border color and/or a label under the
 --    bar (setting). Beyond Auto Shot range (35 yd) the plate fades to 70%.
 --  * Settings (/hplates options, or the game's Options -> AddOns): plate size,
---    name size and level size (your target, other mobs), cast bar size, where the range shows, border thickness, range label size, opacity out of range, bar text,
+--    name size and level size (your target, other mobs), cast bar length, width and text, where the range shows, border thickness, range label size, opacity out of range, bar text,
 --    number format, damage effect (full, simple, off), death effect,
 --    neutral/tapped colors, class colors for enemy players, aggro (red side lines or a "!" while the mob targets you),
 --    Blizzard's cast bar with its spell icon, minimap button.
@@ -216,13 +216,15 @@ local OPTIONS = {
   { key = "nameSize", label = "Name size: other mobs", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
   { key = "levelSizeTarget", label = "Level size: your target", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
   { key = "levelSize", label = "Level size: other mobs", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
-  { key = "castBarSize", label = "Cast bar size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
   { key = "castBar", label = "Cast bar under the plate (Blizzard's)", toggle = true, default = true },
-  { key = "debuffs", label = "Debuffs above the plate (Blizzard's icons)", toggle = true, default = true },
+  { key = "castBarLength", label = "Cast bar length", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  { key = "castBarWidth", label = "Cast bar width (thickness)", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  { key = "castBarText", label = "Cast bar text size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  -- second column of the options window from here (col = 2)
+  { key = "debuffs", label = "Debuffs above the plate (Blizzard's icons)", toggle = true, default = true, col = 2 },
   { key = "aggroStyle", label = "Aggro (the mob targets you)", default = "lines",
     choices = { { "lines", "Side lines" }, { "box", "\"!\" box" }, { "off", "Off" } } },
-  -- second column of the options window from here (col = 2)
-  { key = "rangeShow", label = "Range shows on", default = "border", col = 2,
+  { key = "rangeShow", label = "Range shows on", default = "border",
     choices = { { "border", "Border" }, { "label", "Label" }, { "both", "Border and label" } } },
   { key = "rangeTargetOnly", label = "Range only on my target", toggle = true, default = false },
   { key = "borderSize", label = "Border thickness", min = 1, max = 6, step = 1, default = 2, unit = "px" },
@@ -255,6 +257,13 @@ local function loadOptions()
   -- up to 1.9.1: one plate size for all plates, and the level text had the name's size
   if db.sizeTarget == nil and type(db.size) == "number" then db.sizeTarget = db.size end
   if db.levelSize == nil and type(db.nameSize) == "number" then db.levelSize = db.nameSize end
+  -- 1.10.0-1.12.1: one cast bar size; it becomes length, width and text alike (the same look)
+  if type(db.castBarSize) == "number" then
+    for _, k in ipairs({ "castBarLength", "castBarWidth", "castBarText" }) do
+      if db[k] == nil then db[k] = db.castBarSize end
+    end
+  end
+  db.castBarSize = nil
   for _, o in ipairs(OPTIONS) do
     local v = db[o.key]
     if o.toggle then
@@ -416,7 +425,7 @@ end
 local KEEP = { { field = "AurasFrame", opt = "debuffs" }, { field = "CastBarsContainer", opt = "castBar" },
   { field = "RaidTargetFrame" } }
 local kept = {}   -- unit -> field -> { frame, field, orig (its own IgnoreParentAlpha), level, strata, scale, ... }
-local KEEP_SCALE = { CastBarsContainer = "castBarSize" }   -- kept part -> its size setting (1.10.0)
+local KEEP_SCALE = { CastBarsContainer = true }   -- kept part sized by the cast bar settings (1.10.0, 1.13.0)
 local keptOf = setmetatable({}, { __mode = "k" })   -- kept frame -> its entry now
 local watchedBars = setmetatable({}, { __mode = "k" })   -- cast bars whose relayout HunterPlates watches
 
@@ -476,6 +485,10 @@ local function hidePart(unit, field)
   if a.strata then pcall(f.SetFrameStrata, f, a.strata) end
   if a.level then pcall(f.SetFrameLevel, f, a.level) end
   if a.child and a.childLevel then pcall(a.child.SetFrameLevel, a.child, a.childLevel) end
+  if a.border and a.bw then pcall(a.border.SetWidth, a.border, a.bw) end
+  if a.text then   -- the game's text height (its anchors come back when it lays the plate out again)
+    for _, fs in ipairs(a.text) do pcall(fs.SetTextHeight, fs, a.fh) end
+  end
   if a.pinned then   -- the game's two anchors along its plate's bottom, as it sets them
     local uf = f:GetParent()
     local okU, uw = pcall(uf.GetWidth, uf)
@@ -519,23 +532,35 @@ local function plainNum(v)
   return nil
 end
 
--- Size of a kept part (cast bar size setting). The game pins its cast bar
--- container's width to its plate with two anchors, so a scale alone grew only
--- the spell name, icon and border, not the bar (1.10.0 in game). So the part
--- hangs from one point, its top edge where the game puts it, with its own
--- width: the scale grows all of it alike, downwards (1.12.0). At 100% and
--- never moved, the game's own layout stays untouched. hidePart gives the game
--- its two anchors back.
-local function sizeKept(a, f, k)
+-- The cast bar's length, width and text (1.13.0; one size in 1.10.0-1.12.1).
+-- The game pins its cast bar container's width to its plate with two
+-- anchors, so a scale alone grew only the spell name, icon and frame art, not
+-- the bar (1.10.0 in game). So the container hangs from one point, its top
+-- edge where the game puts it (grows downwards), with a width of its own:
+--  * width (thickness) W: the container's scale; bar, icon, frame art, spark
+--    and text grow alike;
+--  * length L: its width, the game's width x L / W (so on screen x L); the
+--    classic style's frame art (castBar.Border, a fixed-size texture) is
+--    stretched the same way;
+--  * text X: the spell name's text height, the game's (NamePlateSetupOptions.
+--    castBarFontHeight) x X / W. In the classic style the name fills the bar
+--    with two anchors, and a font taller than its region is not drawn: it is
+--    anchored left and right only, so its height follows the font.
+-- At 100% and never moved, the game's own layout stays untouched. When the
+-- game lays the plate out again it is all set again within 0.1 s; hidePart
+-- gives the game its anchors, scale, frame art width and text height back.
+local function sizeKept(a, f, L, W, X)
   if a.scale == nil then
     local okC, sc = pcall(f.GetScale, f)
     sc = okC and plainNum(sc)
     a.scale = (sc and sc > 0) and sc or false
   end
   local base = a.scale or 1
-  if not a.pinned and math.abs(k - 1) < 0.001 then return end
+  if not a.pinned and math.abs(L - 1) < 0.001 and math.abs(W - 1) < 0.001 and math.abs(X - 1) < 0.001 then return end
   local uf = f:GetParent()
   if type(uf) ~= "table" then return end
+  local cb = f.castBar
+  if type(cb) ~= "table" then cb = nil end
   local relayout = a.relayout
   if a.pinned and not relayout then   -- the game's anchors back without the hook (other client code)
     local okN, n = pcall(f.GetNumPoints, f)
@@ -551,16 +576,47 @@ local function sizeKept(a, f, k)
     w, h, cur = okW and plainNum(w), okH and plainNum(h), okC and plainNum(cur)
     if not (w and h and cur) or w <= 0 or h <= 0 or cur <= 0 then return end
     a.w, a.h = w * cur / base, h   -- its width at its own scale (the game's anchors fix it on screen)
-    a.pinned, a.relayout, a.k = true, false, nil
-    pcall(f.SetWidth, f, a.w)
+    -- the classic style's frame art, at the size the game gave it (its
+    -- ApplyStyleAndAnchoring sets that size again with the anchors)
+    local bd = cb and cb.Border
+    local okB, bw = false, nil
+    if type(bd) == "table" and bd.GetWidth then okB, bw = pcall(bd.GetWidth, bd) end
+    bw = okB and plainNum(bw)
+    a.border, a.bw = (bw and bw > 0) and bd or nil, (bw and bw > 0) and bw or nil
+    local o = NamePlateSetupOptions
+    local fh = type(o) == "table" and plainNum(o.castBarFontHeight)
+    a.fh = (fh and fh > 0) and fh or 10
+    a.pinned, a.relayout, a.dims = true, false, nil
   end
+  local dims = ("%.3f/%.3f/%.3f"):format(L, W, X)
   local okC, cur = pcall(f.GetScale, f)
   cur = okC and plainNum(cur)
-  if a.k ~= k or not cur or math.abs(cur - base * k) > 0.001 then
+  if a.dims ~= dims or not cur or math.abs(cur - base * W) > 0.001 then
     pcall(f.ClearAllPoints, f)
-    pcall(f.SetPoint, f, "TOP", uf, "BOTTOM", 0, a.h / k)
-    pcall(f.SetScale, f, base * k)
-    a.k = k
+    pcall(f.SetWidth, f, a.w * L / W)
+    pcall(f.SetPoint, f, "TOP", uf, "BOTTOM", 0, a.h / W)
+    pcall(f.SetScale, f, base * W)
+    if a.border then pcall(a.border.SetWidth, a.border, a.bw * L / W) end
+    if cb then
+      a.text = a.text or {}
+      for _, key in ipairs({ "Text", "CastTargetNameText" }) do
+        local fs = cb[key]
+        if type(fs) == "table" and fs.SetTextHeight then
+          pcall(fs.SetTextHeight, fs, a.fh * X / W)
+          local okN, n = pcall(fs.GetNumPoints, fs)
+          n = okN and plainNum(n)
+          if key == "Text" and n and n >= 2 then   -- filling the bar (classic style): left and right only
+            pcall(fs.ClearAllPoints, fs)
+            pcall(fs.SetPoint, fs, "LEFT", cb, "LEFT", 2, 0)
+            pcall(fs.SetPoint, fs, "RIGHT", cb, "RIGHT", -2, 0)
+          end
+          local known = false
+          for _, x in ipairs(a.text) do if x == fs then known = true end end
+          if not known then a.text[#a.text + 1] = fs end
+        end
+      end
+    end
+    a.dims = dims
   end
 end
 
@@ -625,8 +681,7 @@ local function raiseKept(p, unit)
       local okB, bl = pcall(cb.GetFrameLevel, cb)
       if not okB or plainNum(bl) ~= want + 1 then pcall(cb.SetFrameLevel, cb, want + 1) end
     end
-    local so = KEEP_SCALE[a.field]
-    if so then sizeKept(a, f, opts[so]) end
+    if KEEP_SCALE[a.field] then sizeKept(a, f, opts.castBarLength, opts.castBarWidth, opts.castBarText) end
     if a.field == "RaidTargetFrame" then placeRaidIcon(a, f, p) end
   end
 end
@@ -2243,12 +2298,12 @@ function probe()   -- the local declared above the block
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.12.1 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.13.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%% (your target %d%%), name size %d pt (your target %d pt), level size %d pt (your target %d pt), cast bar size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s; minimap button %s"):format(
+  add(("settings: plate size %d%% (your target %d%%), name size %d pt (your target %d pt), level size %d pt (your target %d pt), cast bar length %d%%, width %d%%, text %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s; minimap button %s"):format(
     floor(opts.size * 100 + 0.5), floor(opts.sizeTarget * 100 + 0.5), opts.nameSize, opts.nameSizeTarget, opts.levelSize, opts.levelSizeTarget,
-    floor(opts.castBarSize * 100 + 0.5), opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
+    floor(opts.castBarLength * 100 + 0.5), floor(opts.castBarWidth * 100 + 0.5), floor(opts.castBarText * 100 + 0.5), opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
     opts.hpText, opts.numFormat, opts.damageStyle, opts.deathFx and "on" or "off",
     opts.debuffs and "on" or "off", opts.castBar and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggroStyle, tostring(gameMenu),
     opts.minimapButton and (mmButton and ("on, at %d degrees"):format(floor(mmAngle() + 0.5)) or "on, not made") or "off"))
@@ -2467,7 +2522,7 @@ local APPLY = {
   sizeTarget = applySize,
   levelSize = function() eachPlate(applyNameSize) end,
   levelSizeTarget = function() eachPlate(applyNameSize) end,
-  castBarSize = function()
+  castBarLength = function()
     for unit, p in pairs(active) do
       local ok, err = pcall(raiseKept, p, unit)
       if not ok then reportError("applying a setting", err) end
@@ -2495,6 +2550,8 @@ local function fmtOption(o, v)
   if o.unit then return ("%g %s"):format(v, o.unit) end
   return ("%g"):format(v)
 end
+
+APPLY.castBarWidth, APPLY.castBarText = APPLY.castBarLength, APPLY.castBarLength
 
 local optWin = nil
 

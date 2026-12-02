@@ -1,4 +1,4 @@
-# HunterPlates 1.12.1
+# HunterPlates 1.13.0
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -105,7 +105,7 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 
 ## Settings
 
-`/hplates options` (or the game's Options → AddOns → HunterPlates) opens the settings window, in two columns (sizes, cast bar, debuffs and aggro on the left; range, bar text, effects and colors on the right; 760 × 466 px): sliders with a **Reset** button (5 % steps, the mouse wheel works too), checkboxes (click anywhere on the row) and choice buttons (each click steps to the next choice). Changes apply at once and are saved account-wide in `HunterPlatesDB` (the game writes it at logout or `/reload`).
+`/hplates options` (or the game's Options → AddOns → HunterPlates) opens the settings window, in two columns (sizes and cast bar on the left; debuffs, aggro, range, bar text, effects, colors and the minimap button on the right; 760 × 506 px): sliders with a **Reset** button (5 % steps, the mouse wheel works too), checkboxes (click anywhere on the row) and choice buttons (each click steps to the next choice). Changes apply at once and are saved account-wide in `HunterPlatesDB` (the game writes it at logout or `/reload`).
 
 | Setting | Range | Default | Effect |
 |---|---|---|---|
@@ -115,7 +115,7 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 | Name size: other mobs | 8–16 pt, 1 pt steps | 10 pt | The name of mobs you haven't targeted. Up to 1.9.1 the level text had the same size. |
 | Level size: your target | 8–16 pt, 1 pt steps | 10 pt | The level text on your target's plate; the death skull in its place follows it. |
 | Level size: other mobs | 8–16 pt, 1 pt steps | 10 pt | The level text on the other plates. A saved name size from 1.9.1 or older becomes this size, so the level keeps the size it had. |
-| Cast bar size | 50–200 % | 100 % | Scales Blizzard's whole cast bar: bar, border, spell icon and name (on top of the game's own scale for it). The game pins the cast bar container's width to its plate with two anchors (`Blizzard_NamePlates`, camelot build), so a scale alone grew only the name, icon and border (1.10.0 and 1.11.0 in game). Since 1.12.0 the container hangs from one point, its top edge where the game puts it, with the game's width as its own, so it grows downwards evenly. When the game lays the plate out again (it calls the cast bar's `ApplyStyleAndAnchoring`, or its two anchors are seen), it is hung again within 0.1 s. At 100 % and never moved, the game's layout is untouched. Its anchors, scale and level come back when the plate goes or the cast bar setting is turned off. |
+| Cast bar length / Cast bar width (thickness) / Cast bar text size | 50–200 % each | 100 % | Blizzard's cast bar, relative to the size the game gives it (on top of the game's own scale for it). **Width** is the container's scale: bar, frame art, spell icon, spark and text grow alike. **Length** is its width (the game's width × length / width, so on screen × length); the classic style's frame art (`castBar.Border`, a fixed-size texture) is stretched the same way, so with length and width far apart the art's icon slot no longer matches the icon exactly. **Text** is the spell name's and its target name's text height (`NamePlateSetupOptions.castBarFontHeight` × text / width); in the classic style the name filled the bar with two anchors, and a font taller than its region is not drawn, so it is anchored left and right only. A saved cast bar size from 1.10.0–1.12.1 goes to all three (the same look). The game pins the cast bar container's width to its plate with two anchors (`Blizzard_NamePlates`, camelot build), so a scale alone grew only the name, icon and border (1.10.0 and 1.11.0 in game). Since 1.12.0 the container hangs from one point, its top edge where the game puts it, with the game's width as its own, so it grows downwards evenly. When the game lays the plate out again (it calls the cast bar's `ApplyStyleAndAnchoring`, or its two anchors are seen), it is hung again within 0.1 s. At 100 % and never moved, the game's layout is untouched. Its anchors, scale, level, frame art width and text height come back when the plate goes or the cast bar setting is turned off (the name's anchors when the game lays the plate out again). |
 | Range shows on | Border / Label / Border and label | Border | Where the range band shows: the bar's border color, the label under the bar, or both. |
 | Range only on my target | on / off | off | On: only your target's plate shows the range (border color and label); other plates have no border. Fading out of range still applies to all plates. |
 | Border thickness | 1–6 px, 1 px steps | 2 px | Thickness of the border around the bar (at 100 % plate size); the target's white rim stays 1 px outside it, and the name row above and the range label below keep 1 px clear of the rim. |
@@ -163,6 +163,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.11.0: 267 offline tests: plus your target's name size (10 pt by default and after an update from 1.10.0, 14 pt on your target only with the level and the other mob unchanged, the name's width, swapping with the target, a plate appearing for your target, the 8 and 16 pt limits, Reset, the death copy, the probe line).
 - 1.12.0: 302 offline tests: plus the cast bar size fix against a fake of the game's layout (two anchors along the plate's bottom that fix the width on screen): the game's layout untouched at 100 %, the cast bar itself above HunterPlates' plate, hung from its top edge with the game's width at 150 % and 50 %, hung again after the game lays the plate out (with and without the hook), the game's anchors, scale and level back when the setting is off and when the plate goes, the probe line; the minimap button (default spot, click open and close, tooltip, dragging along the edge, the saved spot after a reload, checkbox off, `/hplates minimap`, saved off at login, a broken saved spot, a square minimap, a client without a minimap, the probe line). The file compiles under Lua 5.1's limit of 200 local variables (1.11.0 had 2 to spare; the probe code is now in its own block).
 - 1.12.1: 314 offline tests: plus raid marks (a marked mob's icon visible while the rest of the game's plate stays invisible, an unmarked mob's icon left to the game, left of the bar past the aggro lines on the game's plate frame, above HunterPlates' plate, placed again after the game lays the plate out, plate size 150 %, a thicker border, staying put when the mob dies, the game's anchor, level, size and transparency back when the plate goes, the probe lines).
+- 1.13.0: 330 offline tests: plus cast bar length, width and text (the old size carried to all three, values saved by 1.13.0 kept, length 200 % with the frame art stretched and the name on left and right anchors, width 200 % keeping the length and the name's size on screen, text 150 % for the name and its target's name, set again after the game lays the plate out, all of it back when the setting is off and when the plate goes, a name on one anchor left in place, the probe line); the earlier cast bar tests run through all three sliders.
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -196,10 +197,12 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.11.0: not reported back otherwise.
 - In game, 1.12.0 and before: raid marks on enemy plates were invisible.
 - 1.12.0: not reported back otherwise.
-- 1.12.1: **not yet tested in game**.
+- 1.12.1: not reported back yet.
+- 1.13.0: **not yet tested in game**.
 
 ## Changes
 
+- **1.13.0:** cast bar length, width (thickness) and text size instead of one cast bar size; debuffs and aggro moved to the right column.
 - **1.12.1:** raid marks visible: Blizzard's raid target icon left of the bar; `/hplates probe` shows the raid icon and the target's mark.
 - **1.12.0:** cast bar size grows or shrinks the whole cast bar (before: only its name, icon and border); the cast bar is drawn above HunterPlates' plate; minimap button (setting, `/hplates minimap`); `/hplates probe` shows the cast bar's own level and the minimap button.
 - **1.11.0:** name size for your target (before: a fixed 10 pt).
