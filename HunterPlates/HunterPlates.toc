@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: HunterPlates
 ## Notes: Enemy nameplates with a silver damage animation, a death animation, hunter range bands and HP text. /hplates
-## Version: 1.9.1
+## Version: 1.10.0
 ## SavedVariables: HunterPlatesDB
 
 HunterPlates.lua

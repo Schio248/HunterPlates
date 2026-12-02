@@ -1,4 +1,4 @@
--- HunterPlates 1.9.1 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.10.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -9,8 +9,8 @@
 --  * Range (hunters): Melee / Dead zone / Auto Shot range / Out of range, from
 --    spell range checks, as the bar's border color and/or a label under the
 --    bar (setting). Beyond Auto Shot range (35 yd) the plate fades to 70%.
---  * Settings (/hplates options, or the game's Options -> AddOns): plate size,
---    where the range shows, border thickness, range label size, opacity out of range, bar text,
+--  * Settings (/hplates options, or the game's Options -> AddOns): plate size
+--    and level size (your target, other mobs), cast bar size, where the range shows, border thickness, range label size, opacity out of range, bar text,
 --    number format, damage effect (full, simple, off), death effect,
 --    neutral/tapped colors, class colors for enemy players, name size of
 --    untargeted mobs, aggro (red side lines or a "!" while the mob targets you),
@@ -211,9 +211,18 @@ local ticking = {}    -- plates that need the per-frame update
 -- here; the options window builds a slider per number row, a checkbox per
 -- toggle row and a button that steps through the choices per choices row.
 local OPTIONS = {
-  { key = "size", label = "Plate size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
-  { key = "nameSize", label = "Name size (mobs you haven't targeted)", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
-  { key = "rangeShow", label = "Range shows on", default = "border",
+  { key = "sizeTarget", label = "Plate size: your target", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  { key = "size", label = "Plate size: other mobs", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  { key = "nameSize", label = "Name size: other mobs", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
+  { key = "levelSizeTarget", label = "Level size: your target", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
+  { key = "levelSize", label = "Level size: other mobs", min = 8, max = 16, step = 1, default = 10, unit = "pt" },
+  { key = "castBarSize", label = "Cast bar size", min = 0.5, max = 2.0, step = 0.05, default = 1.0, percent = true },
+  { key = "castBar", label = "Cast bar under the plate (Blizzard's)", toggle = true, default = true },
+  { key = "debuffs", label = "Debuffs above the plate (Blizzard's icons)", toggle = true, default = true },
+  { key = "aggroStyle", label = "Aggro (the mob targets you)", default = "lines",
+    choices = { { "lines", "Side lines" }, { "box", "\"!\" box" }, { "off", "Off" } } },
+  -- second column of the options window from here (col = 2)
+  { key = "rangeShow", label = "Range shows on", default = "border", col = 2,
     choices = { { "border", "Border" }, { "label", "Label" }, { "both", "Border and label" } } },
   { key = "rangeTargetOnly", label = "Range only on my target", toggle = true, default = false },
   { key = "borderSize", label = "Border thickness", min = 1, max = 6, step = 1, default = 2, unit = "px" },
@@ -225,10 +234,6 @@ local OPTIONS = {
   { key = "damageStyle", label = "Damage effect", default = "full",
     choices = { { "full", "Full" }, { "simple", "Simple (no sparks)" }, { "off", "Off" } } },
   { key = "deathFx", label = "Death effect", toggle = true, default = true },
-  { key = "debuffs", label = "Debuffs above the plate (Blizzard's icons)", toggle = true, default = true },
-  { key = "castBar", label = "Cast bar under the plate (Blizzard's)", toggle = true, default = true },
-  { key = "aggroStyle", label = "Aggro (the mob targets you)", default = "lines",
-    choices = { { "lines", "Side lines" }, { "box", "\"!\" box" }, { "off", "Off" } } },
   { key = "reactionColors", label = "Neutral yellow, tapped gray (off: all red)", toggle = true, default = false },
   { key = "classColors", label = "Class colors for enemy players", toggle = true, default = true },
 }
@@ -246,6 +251,9 @@ local function loadOptions()
   db.damageFx = nil
   if db.aggroStyle == nil and db.aggro == false then db.aggroStyle = "off" end   -- 1.7.0-1.8.0 checkbox
   db.aggro = nil
+  -- up to 1.9.1: one plate size for all plates, and the level text had the name's size
+  if db.sizeTarget == nil and type(db.size) == "number" then db.sizeTarget = db.size end
+  if db.levelSize == nil and type(db.nameSize) == "number" then db.levelSize = db.nameSize end
   for _, o in ipairs(OPTIONS) do
     local v = db[o.key]
     if o.toggle then
@@ -402,7 +410,8 @@ end
 -- invisible, and the game draws it itself, hidden values included. Each gets
 -- its own settings back when the plate goes or its setting is turned off.
 local KEEP = { { field = "AurasFrame", opt = "debuffs" }, { field = "CastBarsContainer", opt = "castBar" } }
-local kept = {}   -- unit -> field -> { frame, orig (its own IgnoreParentAlpha), level, strata }
+local kept = {}   -- unit -> field -> { frame, field, orig (its own IgnoreParentAlpha), level, strata, scale }
+local KEEP_SCALE = { CastBarsContainer = "castBarSize" }   -- kept part -> its size setting (1.10.0)
 
 local function blizzPart(uf, field)
   local f = type(uf) == "table" and uf[field]
@@ -416,7 +425,7 @@ local function showPart(unit, uf, field)
   kept[unit] = kept[unit] or {}
   if not kept[unit][field] then
     local ok, orig = pcall(f.IsIgnoringParentAlpha, f)
-    kept[unit][field] = { frame = f, orig = (ok and not isSecret(orig) and orig) and true or false }
+    kept[unit][field] = { frame = f, field = field, orig = (ok and not isSecret(orig) and orig) and true or false }
   end
   if hiddenSet[f] then          -- hidden earlier (setting was off): make it visible again
     hiddenSet[f] = nil
@@ -436,6 +445,7 @@ local function hidePart(unit, field)
   pcall(a.frame.SetIgnoreParentAlpha, a.frame, a.orig)
   if a.strata then pcall(a.frame.SetFrameStrata, a.frame, a.strata) end
   if a.level then pcall(a.frame.SetFrameLevel, a.frame, a.level) end
+  if a.scale ~= nil then pcall(a.frame.SetScale, a.frame, a.scale or 1) end
 end
 
 local function hideKept(unit)
@@ -472,6 +482,17 @@ local function raiseKept(p, unit)
     local want = p:GetFrameLevel() + 12
     local okL, lv = pcall(f.GetFrameLevel, f)
     if not okL or lv ~= want then pcall(f.SetFrameLevel, f, want) end
+    local so = KEEP_SCALE[a.field]
+    if so then   -- its size setting, on top of the game's own scale for it
+      if a.scale == nil then
+        local okC, sc = pcall(f.GetScale, f)
+        a.scale = (okC and not isSecret(sc) and type(sc) == "number" and sc > 0) and sc or false
+      end
+      local wantS = (a.scale or 1) * opts[so]
+      local okG, cur = pcall(f.GetScale, f)
+      local same = okG and not isSecret(cur) and type(cur) == "number" and math.abs(cur - wantS) <= 0.001
+      if not same then pcall(f.SetScale, f, wantS) end
+    end
   end
 end
 
@@ -842,14 +863,33 @@ local function layoutName(p)
   p.name:SetWidth(mmax(20, BAR_W - lw - aw))
 end
 
--- Name and level text size: the nameSize setting for mobs you haven't
--- targeted, TARGET_NAME_SIZE for your target; the death skull follows.
+-- Name and level text size. Name: the nameSize setting for mobs you haven't
+-- targeted, TARGET_NAME_SIZE for your target. Level: levelSize and
+-- levelSizeTarget (1.10.0); the death skull in its place follows it.
 local function applyNameSize(p)
   local s = p.isTarget and TARGET_NAME_SIZE or opts.nameSize
+  local ls = p.isTarget and opts.levelSizeTarget or opts.levelSize
   pcall(p.name.SetFont, p.name, FONT, s, "OUTLINE")
-  pcall(p.level.SetFont, p.level, FONT, s, "OUTLINE")
-  p.skull:SetSize(s + 2, s + 2)
+  pcall(p.level.SetFont, p.level, FONT, ls, "OUTLINE")
+  p.skull:SetSize(ls + 2, ls + 2)
   layoutName(p)
+end
+
+-- Plate size: the sizeTarget setting for your target, size for the others.
+local function plateScale(p)
+  if p.isTarget then return opts.sizeTarget end
+  return opts.size
+end
+
+-- Scale a live plate to its size: off its anchor, scale, back on (the same
+-- order as when a plate is added). The preview plate has its own.
+local function setPlateScale(p)
+  if p.demo then return end
+  local s = plateScale(p)
+  if p:GetScale() == s then return end
+  p:ClearAllPoints()
+  p:SetScale(s)
+  if p.anchorTo then p:SetPoint("CENTER", p.anchorTo, "CENTER", 0, p.anchorY or 0) end
 end
 
 ------------------------------------------------------------------ health
@@ -1172,7 +1212,7 @@ local function placeCopy(c, p)
   local plate = p.plateFrame
   if plate then
     local sc = plain(plate.GetEffectiveScale, plate)
-    if type(sc) == "number" and sc > 0 then c:SetScale(sc * opts.size / UIParent:GetEffectiveScale()) else c:SetScale(opts.size) end
+    if type(sc) == "number" and sc > 0 then c:SetScale(sc * plateScale(c) / UIParent:GetEffectiveScale()) else c:SetScale(plateScale(c)) end
     c:ClearAllPoints()
     if pcall(c.SetPoint, c, "CENTER", plate, "CENTER", 0, p.anchorY or 0) then
       c.pinnedTo = plate
@@ -1635,7 +1675,10 @@ local function updateTarget(p, unit)
   local was = p.isTarget
   p.isTarget = plain(UnitIsUnit, unit, "target") and true or false
   if not p.dying and p.isTarget then p.targetRim:Show() else p.targetRim:Hide() end
-  if was ~= p.isTarget and not p.dying then applyNameSize(p) end
+  if was ~= p.isTarget and not p.dying then
+    applyNameSize(p)
+    setPlateScale(p)
+  end
   if was ~= p.isTarget and opts.rangeTargetOnly and not p.dying and not p.bandSecret and p.band ~= "init" then showBand(p) end
 end
 
@@ -1665,7 +1708,8 @@ local function onAdded(unit)
   -- ignore that; only the "Opacity out of range" setting fades them (1.3.1).
   pcall(p.SetIgnoreParentAlpha, p, true)
   pcall(p.SetFrameStrata, p, plate:GetFrameStrata())
-  p:SetScale(opts.size)
+  p.isTarget = plain(UnitIsUnit, unit, "target") and true or false
+  p:SetScale(plateScale(p))
   p.pill:SetScale(opts.labelSize)
   p.pill2:SetScale(opts.labelSize)
   p:ClearAllPoints()
@@ -1860,7 +1904,7 @@ local function demoSpawn()
   p:SetParent(UIParent)
   p:ClearAllPoints()
   p:SetPoint("CENTER", UIParent, "CENTER", 0, 160)
-  p:SetScale(1.3 * opts.size)
+  p:SetScale(1.3 * plateScale(p))
   p.pill:SetScale(opts.labelSize)
   p.pill2:SetScale(opts.labelSize)
   applyBarText(p)
@@ -2060,11 +2104,12 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.9.1 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.10.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%%, name size %d pt, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s"):format(
-    floor(opts.size * 100 + 0.5), opts.nameSize, opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
+  add(("settings: plate size %d%% (your target %d%%), name size %d pt, level size %d pt (your target %d pt), cast bar size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s"):format(
+    floor(opts.size * 100 + 0.5), floor(opts.sizeTarget * 100 + 0.5), opts.nameSize, opts.levelSize, opts.levelSizeTarget,
+    floor(opts.castBarSize * 100 + 0.5), opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
     opts.hpText, opts.numFormat, opts.damageStyle, opts.deathFx and "on" or "off",
     opts.debuffs and "on" or "off", opts.castBar and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggroStyle, tostring(gameMenu)))
   local t = UIParent:CreateTexture()
@@ -2172,9 +2217,11 @@ local function probe()
         end
         local okW, w, h = pcall(f.GetSize, f)
         local okLv, lv = pcall(f.GetFrameLevel, f)
-        add(("%s geometry: size %s x %s; points %s; Blizzard health bar %s x %s; frame level %s (HunterPlates plate %s)"):format(label,
+        local okSc, sc = pcall(f.GetScale, f)
+        add(("%s geometry: size %s x %s; points %s; Blizzard health bar %s x %s; frame level %s (HunterPlates plate %s); scale %s"):format(label,
           okW and num(w) or "?", okW and num(h) or "?", #pts > 0 and table.concat(pts, "; ") or "none",
-          okH and num(hw) or "?", okH and num(hh) or "?", okLv and num(lv) or "?", ourG and tostring(ourG:GetFrameLevel()) or "-"))
+          okH and num(hw) or "?", okH and num(hh) or "?", okLv and num(lv) or "?", ourG and tostring(ourG:GetFrameLevel()) or "-",
+          (okSc and not isSecret(sc) and type(sc) == "number") and ("%.2f"):format(sc) or "?"))
       end
       local function state(label, field, f)
         local okI, ign, okAl, al = false, nil, false, nil
@@ -2201,7 +2248,7 @@ local function probe()
         (okA and not isSecret(ba)) and ("%.2f"):format(ba) or "?", (okI and not isSecret(ign)) and yesno(ign) or "?"))
       add("target plate position: " .. screenPos(plate))
       local ourP = ptok and active[ptok]
-      add("HunterPlates plate position: " .. (ourP and screenPos(ourP) or "no HunterPlates plate on the target"))
+      add("HunterPlates plate position: " .. (ourP and (screenPos(ourP) .. (", scale %.2f"):format(ourP:GetScale())) or "no HunterPlates plate on the target"))
     else
       add("no nameplate found for the target")
     end
@@ -2225,18 +2272,13 @@ local function probe()
 end
 
 ------------------------------------------------------------------ /hplates options
--- Resize the plates on screen: take the plate off its anchor, scale it, put
--- it back (the same order as when a plate is added).
+-- Resize the plates on screen (plate size settings).
 local function applySize()
   for _, p in pairs(active) do
-    local ok, err = pcall(function()
-      p:ClearAllPoints()
-      p:SetScale(opts.size)
-      if p.anchorTo then p:SetPoint("CENTER", p.anchorTo, "CENTER", 0, p.anchorY or 0) end
-    end)
+    local ok, err = pcall(setPlateScale, p)
     if not ok then reportError("resizing a plate", err) end
   end
-  if demo and demo.p and not demo.p.dying then demo.p:SetScale(1.3 * opts.size) end
+  if demo and demo.p and not demo.p.dying then demo.p:SetScale(1.3 * plateScale(demo.p)) end
 end
 
 -- A kept Blizzard part (debuffs, cast bar) turned on or off on every plate.
@@ -2272,6 +2314,15 @@ end
 
 local APPLY = {
   size = applySize,
+  sizeTarget = applySize,
+  levelSize = function() eachPlate(applyNameSize) end,
+  levelSizeTarget = function() eachPlate(applyNameSize) end,
+  castBarSize = function()
+    for unit, p in pairs(active) do
+      local ok, err = pcall(raiseKept, p, unit)
+      if not ok then reportError("applying a setting", err) end
+    end
+  end,
   labelSize = function() eachPlate(function(p) p.pill:SetScale(opts.labelSize); p.pill2:SetScale(opts.labelSize) end) end,
   fade = function() eachPlate(function(p) if p.band == "out" or p.band == "far" then fadeTo(p, opts.fade) end end) end,
   reactionColors = function() eachPlate(function(p, unit) if unit then colorBar(p, unit) end end) end,
@@ -2428,16 +2479,28 @@ local function buildOptions()
   close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 3, 3)
   close:SetScript("OnClick", function() f:Hide() end)   -- the template's own click did not close it (1.2.0 in game)
   f.rows = {}
-  local y = -36
+  -- two columns of 380 px (20 rows in one column were too tall for the screen)
+  local cols = {}
+  local function newCol()
+    local c = CreateFrame("Frame", nil, f)
+    c:SetPoint("TOPLEFT", f, "TOPLEFT", #cols * 380, 0)
+    c:SetSize(380, 10)
+    cols[#cols + 1] = c
+    return c
+  end
+  local col, y, low = newCol(), -36, -36
   for _, o in ipairs(OPTIONS) do
+    if o.col and o.col > #cols then col, y = newCol(), -36 end
     local row, h
-    if o.toggle then row, h = toggleRow(f, o, y)
-    elseif o.choices then row, h = choiceRow(f, o, y)
-    else row, h = sliderRow(f, o, y) end
+    if o.toggle then row, h = toggleRow(col, o, y)
+    elseif o.choices then row, h = choiceRow(col, o, y)
+    else row, h = sliderRow(col, o, y) end
     f.rows[o.key] = row
     y = y - h
+    low = mmin(low, y)
   end
-  f:SetSize(380, 10 - y)
+  for _, c in ipairs(cols) do c:SetHeight(10 - low) end
+  f:SetSize(380 * #cols, 10 - low)
   if type(UISpecialFrames) == "table" then table.insert(UISpecialFrames, "HunterPlatesOptionsFrame") end
   f:Hide()
   return f
@@ -2488,7 +2551,7 @@ end
 
 ------------------------------------------------------------------ slash command
 local function help()
-  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors, class colors, name size, aggro, cast bar")
+  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors, class colors, name and level size, aggro, cast bar")
   say("/hplates test - preview plate: hits, range bands, fade and death")
   say("/hplates test hidden - the same preview through the hidden-health code path")
   say("/hplates probe - window with what this client allows and recent notes; Ctrl+C copies it")

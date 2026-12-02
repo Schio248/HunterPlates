@@ -1,4 +1,4 @@
-# HunterPlates 1.9.1
+# HunterPlates 1.10.0
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -13,7 +13,7 @@ Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`).
 | Fade | Beyond Auto Shot range (35 yd) the plate fades to 70% (setting: 20–100%). The game's own dimming of its plates (not targeted, far, behind walls) does not reach HunterPlates' plates (since 1.3.1). |
 | Aggro | While the mob targets you (not your pet): 3 short red lines fanning out of each side of the bar, starting 1 px outside the target rim. Setting: Side lines, a small red "!" box at the right end of the name row, or Off. If the game hides whom the mob targets, its hidden answer drives the marker's visibility. |
 | Target | White 1 px rim around the target's bar: outside the border, or right around the bar when there is no border. |
-| Cast bar | Blizzard's own cast bar with the spell icon, where Blizzard puts it (under its health bar), drawn above HunterPlates' plate; the game draws it, hidden values included. Setting: on/off. |
+| Cast bar | Blizzard's own cast bar with the spell icon, where Blizzard puts it (under its health bar), drawn above HunterPlates' plate; the game draws it, hidden values included. Settings: on/off, size (50–200 %). |
 | Debuffs | Blizzard's own debuff icons stay visible where Blizzard puts them, drawn above HunterPlates' plate (since 1.5.2; before, the bar covered them): the game draws the icons and their timers (by default your own debuffs), hidden values included. Setting: on/off. |
 | Colors | Enemy players in their class color (setting, on by default; red if the game hides the class). Mobs red; with the neutral/tapped setting on: neutral yellow, tapped gray. |
 
@@ -103,12 +103,16 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 
 ## Settings
 
-`/hplates options` (or the game's Options → AddOns → HunterPlates) opens the settings window: sliders with a **Reset** button (5 % steps, the mouse wheel works too), checkboxes (click anywhere on the row) and choice buttons (each click steps to the next choice). Changes apply at once and are saved account-wide in `HunterPlatesDB` (the game writes it at logout or `/reload`).
+`/hplates options` (or the game's Options → AddOns → HunterPlates) opens the settings window, in two columns (sizes, cast bar, debuffs and aggro on the left; range, bar text, effects and colors on the right; 760 × 418 px): sliders with a **Reset** button (5 % steps, the mouse wheel works too), checkboxes (click anywhere on the row) and choice buttons (each click steps to the next choice). Changes apply at once and are saved account-wide in `HunterPlatesDB` (the game writes it at logout or `/reload`).
 
 | Setting | Range | Default | Effect |
 |---|---|---|---|
-| Name size (mobs you haven't targeted) | 8–16 pt, 1 pt steps | 10 pt | The name and level text of mobs you haven't targeted; your target keeps 10 pt (the game already draws its plate bigger). The death skull follows. |
-| Plate size | 50–200 % | 100 % | Scales the whole HunterPlates plate: bar, HP number and %, name, level, range label. The death copy and `/hplates test` use the same size. At 100 % the bar is 150 × 16 px. |
+| Plate size: your target | 50–200 % | 100 % | Scales your target's HunterPlates plate: bar, HP number and %, name, level, range label. It switches the moment you target a mob or switch away; your target's death copy keeps it. A saved plate size from 1.9.1 or older goes to both plate sliders. |
+| Plate size: other mobs | 50–200 % | 100 % | The same for every plate except your target's; their death copies and `/hplates test` (at 130 %) use it. At 100 % the bar is 150 × 16 px. |
+| Name size: other mobs | 8–16 pt, 1 pt steps | 10 pt | The name of mobs you haven't targeted; your target's name stays 10 pt. Up to 1.9.1 the level text had the same size. |
+| Level size: your target | 8–16 pt, 1 pt steps | 10 pt | The level text on your target's plate; the death skull in its place follows it. |
+| Level size: other mobs | 8–16 pt, 1 pt steps | 10 pt | The level text on the other plates. A saved name size from 1.9.1 or older becomes this size, so the level keeps the size it had. |
+| Cast bar size | 50–200 % | 100 % | Scales Blizzard's cast bar with its spell icon (on top of the game's own scale for it), set again every 0.1 s if the game changes it; its own scale comes back when the plate goes or the cast bar setting is turned off. |
 | Range shows on | Border / Label / Border and label | Border | Where the range band shows: the bar's border color, the label under the bar, or both. |
 | Range only on my target | on / off | off | On: only your target's plate shows the range (border color and label); other plates have no border. Fading out of range still applies to all plates. |
 | Border thickness | 1–6 px, 1 px steps | 2 px | Thickness of the border around the bar (at 100 % plate size); the target's white rim stays 1 px outside it, and the name row above and the range label below keep 1 px clear of the rim. |
@@ -151,6 +155,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.8.0: 205 offline tests: plus the name size on targeted and untargeted mobs (swapping with the target, both death copies), Blizzard's cast bar (visible by default, drawn above the plate and raised again, the checkbox off and on without touching the debuff icons and the other way round, both parts restored when the plate goes, the probe's cast bar lines).
 - 1.9.0: 212 offline tests: the aggro tests for side lines (both sides, 3 lines fanning out, 1 px outside the rim and moving with the border, a mob on you, your pet or nobody, turning, hidden yes and no answers), the "!" box and Off, the name's room, the old saved checkbox becoming Off, no aggro on death copies.
 - 1.9.1: 221 offline tests: plus plates whose `namePlateUnitToken` can't be read (build 71139): the probe finds the target's plate unit from the plate list and fills its plate checks and HunterPlates plate lines, `/hplates on` picks up both plates again, the field is still used when it is there.
+- 1.10.0: 255 offline tests: plus both plate sizes (no target, your target, swapping, a plate appearing for your target, a new plate, the 200 % limit, Reset, the plate staying on its anchor, death copies of your target and of other mobs, the preview), both level sizes (swapping with the target, the skull, the name's room, the 16 pt limit), the cast bar size (default, 150 % without touching the debuff icons, set again when the game resets it, new plates, off and on, on top of the game's own scale and restored when the plate goes), saved values from 1.9.x carried over and 1.10.0 values kept, the two-column window, the probe's size settings, scales and target plate scale.
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -178,10 +183,12 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.7.0: not reported back yet.
 - 1.8.0: not reported back yet.
 - In game, 1.9.0 probe (build 71139, out of combat): no Lua errors, 4 plates. The target plate's `namePlateUnitToken` wasn't readable, so the probe's plate checks showed "-" and it said there was no HunterPlates plate on the target (the probe's blind spot, fixed in 1.9.1). Blizzard's debuff frame was 142.5 x 53.2 at frame level 113 and the cast bar container 124.2 x 12.5 at level 2, both without anchor points.
-- 1.9.1: **not yet tested in game**.
+- 1.9.1: not reported back yet.
+- 1.10.0: **not yet tested in game**.
 
 ## Changes
 
+- **1.10.0:** plate size and level size each for your target and for other mobs; cast bar size; the options window in two columns; `/hplates probe` shows the size settings, the scale of Blizzard's debuff frame and cast bar, and HunterPlates' target plate scale.
 - **1.9.1:** `/hplates probe` and the scan for plates already on screen (login, reload, `/hplates on`) find a plate's unit without its `namePlateUnitToken` (asking nameplate1–40); the probe shows the target's plate unit and where it came from.
 - **1.9.0:** aggro shown as red side lines by default (setting: Side lines, "!" box, Off).
 - **1.8.0:** name size only for mobs you haven't targeted (your target keeps 10 pt); Blizzard's cast bar with its spell icon shown under the plate (setting); `/hplates probe` shows the cast bar's size and anchor and the target's cast answers.

@@ -4,6 +4,19 @@ Newest first. After an update, log in again or type /reload in the game.
 All settings are in /hplates options (or Esc > Options > AddOns > HunterPlates).
 
 
+1.10.0
+------
+New:
+- Plate size has two sliders: one for your target, one for all
+  other mobs. Your old plate size is used for both.
+- Level size (the number next to the name) has two sliders too:
+  your target and other mobs.
+- Cast bar size slider.
+Changed:
+- The settings window is wider, with two columns, so it fits on
+  the screen.
+
+
 1.9.1
 -----
 Fixed:
