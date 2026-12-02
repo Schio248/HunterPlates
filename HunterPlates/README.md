@@ -1,4 +1,4 @@
-# HunterPlates 1.12.0
+# HunterPlates 1.12.1
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -12,6 +12,7 @@ Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`).
 | Range (hunters only) | By default the bar's border (2 px, setting: 1–6 px) takes the band's color: **Melee** blue, **Dead zone** red, **Auto Shot range** green, **Out of range** gray. Setting: border, label, or both. Without a range to show (label only, other plates with "Range only on my target", non-hunters) there is no border (up to 1.5.2 it was black). The label sits under the bar: the band's name in white on its color, 13-point text, 18 px tall at 100% (label size setting: 50–200%). |
 | Fade | Beyond Auto Shot range (35 yd) the plate fades to 70% (setting: 20–100%). The game's own dimming of its plates (not targeted, far, behind walls) does not reach HunterPlates' plates (since 1.3.1). |
 | Aggro | While the mob targets you (not your pet): 3 short red lines fanning out of each side of the bar, starting 1 px outside the target rim. Setting: Side lines, a small red "!" box at the right end of the name row, or Off. If the game hides whom the mob targets, its hidden answer drives the marker's visibility. |
+| Raid marks | Blizzard's own raid target icon (the game picks the mark, hidden values included), 22 px at 100 % plate size and growing with it, left of the bar past the aggro side lines, drawn above HunterPlates' plate. The game anchors it to its own, narrower health bar, where HunterPlates' bar would cover it; HunterPlates anchors it to the game's plate frame at the bar's left edge instead (the bar sits centered on the plate), so it stays put when the mob dies, and puts it back when the game lays the plate out again. The game shows no raid marks on enemy players. Up to 1.12.0 raid marks were invisible (hidden with the rest of Blizzard's plate). No setting. |
 | Target | White 1 px rim around the target's bar: outside the border, or right around the bar when there is no border. |
 | Cast bar | Blizzard's own cast bar with the spell icon, where Blizzard puts it (under its health bar), drawn above HunterPlates' plate; the game draws it, hidden values included. Settings: on/off, size (50–200 %). |
 | Debuffs | Blizzard's own debuff icons stay visible where Blizzard puts them, drawn above HunterPlates' plate (since 1.5.2; before, the bar covered them): the game draws the icons and their timers (by default your own debuffs), hidden values included. Setting: on/off. |
@@ -138,7 +139,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 ## Not covered
 
 - Exact yards (the API has none); the fade switches at the Auto Shot range edge.
-- Friendly plates, the personal resource bar, raid icons and threat colors are Blizzard's.
+- Friendly plates, the personal resource bar and threat colors are Blizzard's.
 - Cast bars: Blizzard's own (see Cast bar); its look and position are Blizzard's. HunterPlates has none of its own: addons most likely can't read casts in combat on Forever, like debuffs (`/hplates probe` shows the target's cast answers).
 - Debuff icons: Blizzard's own (see Debuffs); which debuffs, their look and their position are Blizzard's. They don't fade with the plate out of range. HunterPlates can't draw or filter debuffs itself: in combat Forever blocks addons from reading them (build 71139: `GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'HunterPlates'`), so excluding skills or showing only your own debuffs is not possible.
 
@@ -161,6 +162,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.10.0: 255 offline tests: plus both plate sizes (no target, your target, swapping, a plate appearing for your target, a new plate, the 200 % limit, Reset, the plate staying on its anchor, death copies of your target and of other mobs, the preview), both level sizes (swapping with the target, the skull, the name's room, the 16 pt limit), the cast bar size (default, 150 % without touching the debuff icons, set again when the game resets it, new plates, off and on, on top of the game's own scale and restored when the plate goes), saved values from 1.9.x carried over and 1.10.0 values kept, the two-column window, the probe's size settings, scales and target plate scale.
 - 1.11.0: 267 offline tests: plus your target's name size (10 pt by default and after an update from 1.10.0, 14 pt on your target only with the level and the other mob unchanged, the name's width, swapping with the target, a plate appearing for your target, the 8 and 16 pt limits, Reset, the death copy, the probe line).
 - 1.12.0: 302 offline tests: plus the cast bar size fix against a fake of the game's layout (two anchors along the plate's bottom that fix the width on screen): the game's layout untouched at 100 %, the cast bar itself above HunterPlates' plate, hung from its top edge with the game's width at 150 % and 50 %, hung again after the game lays the plate out (with and without the hook), the game's anchors, scale and level back when the setting is off and when the plate goes, the probe line; the minimap button (default spot, click open and close, tooltip, dragging along the edge, the saved spot after a reload, checkbox off, `/hplates minimap`, saved off at login, a broken saved spot, a square minimap, a client without a minimap, the probe line). The file compiles under Lua 5.1's limit of 200 local variables (1.11.0 had 2 to spare; the probe code is now in its own block).
+- 1.12.1: 314 offline tests: plus raid marks (a marked mob's icon visible while the rest of the game's plate stays invisible, an unmarked mob's icon left to the game, left of the bar past the aggro lines on the game's plate frame, above HunterPlates' plate, placed again after the game lays the plate out, plate size 150 %, a thicker border, staying put when the mob dies, the game's anchor, level, size and transparency back when the plate goes, the probe lines).
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -192,10 +194,13 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.10.0: not reported back yet.
 - In game, 1.10.0/1.11.0: the cast bar size changed only the spell name's size, not the bar (fixed in 1.12.0).
 - 1.11.0: not reported back otherwise.
-- 1.12.0: **not yet tested in game**.
+- In game, 1.12.0 and before: raid marks on enemy plates were invisible.
+- 1.12.0: not reported back otherwise.
+- 1.12.1: **not yet tested in game**.
 
 ## Changes
 
+- **1.12.1:** raid marks visible: Blizzard's raid target icon left of the bar; `/hplates probe` shows the raid icon and the target's mark.
 - **1.12.0:** cast bar size grows or shrinks the whole cast bar (before: only its name, icon and border); the cast bar is drawn above HunterPlates' plate; minimap button (setting, `/hplates minimap`); `/hplates probe` shows the cast bar's own level and the minimap button.
 - **1.11.0:** name size for your target (before: a fixed 10 pt).
 - **1.10.0:** plate size and level size each for your target and for other mobs; cast bar size; the options window in two columns; `/hplates probe` shows the size settings, the scale of Blizzard's debuff frame and cast bar, and HunterPlates' target plate scale.

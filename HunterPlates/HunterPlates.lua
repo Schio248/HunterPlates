@@ -1,4 +1,4 @@
--- HunterPlates 1.12.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.12.1 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -19,6 +19,7 @@
 --    can't read debuffs in combat on Forever (build 71139: "Auras cannot be
 --    accessed when secret while tainted"), so HunterPlates has no icons of
 --    its own and can't filter Blizzard's.
+--  * Raid marks: Blizzard's own raid target icon, left of the bar (1.12.1).
 --  * Chat: only Lua errors. Everything else is in /hplates probe.
 --  * HP number on the left of the bar, percentage on the right.
 --
@@ -410,7 +411,10 @@ end
 -- transparency, so it stays visible while the rest of Blizzard's plate is
 -- invisible, and the game draws it itself, hidden values included. Each gets
 -- its own settings back when the plate goes or its setting is turned off.
-local KEEP = { { field = "AurasFrame", opt = "debuffs" }, { field = "CastBarsContainer", opt = "castBar" } }
+-- The raid target icon (RaidTargetFrame) is kept always, like the game does
+-- (no setting); it is moved next to HunterPlates' bar (1.12.1).
+local KEEP = { { field = "AurasFrame", opt = "debuffs" }, { field = "CastBarsContainer", opt = "castBar" },
+  { field = "RaidTargetFrame" } }
 local kept = {}   -- unit -> field -> { frame, field, orig (its own IgnoreParentAlpha), level, strata, scale, ... }
 local KEEP_SCALE = { CastBarsContainer = "castBarSize" }   -- kept part -> its size setting (1.10.0)
 local keptOf = setmetatable({}, { __mode = "k" })   -- kept frame -> its entry now
@@ -434,6 +438,14 @@ local function showPart(unit, uf, field)
   -- The game lays its plate out again (new unit, display settings): its cast
   -- bar's ApplyStyleAndAnchoring runs right after the container got the
   -- game's anchors back. Noted here; sizeKept pins it again.
+  local puf = field == "RaidTargetFrame" and f:GetParent()
+  if type(puf) == "table" and type(puf.UpdateAnchors) == "function" and not watchedBars[puf] and hooksecurefunc then
+    watchedBars[puf] = true   -- the game lays its plate out again: the raid icon is back on its own bar
+    pcall(hooksecurefunc, puf, "UpdateAnchors", function()
+      local e = keptOf[f]
+      if e then e.relayout = true end
+    end)
+  end
   local cb = f.castBar
   if KEEP_SCALE[field] and type(cb) == "table" and type(cb.ApplyStyleAndAnchoring) == "function"
     and not watchedBars[cb] and hooksecurefunc then
@@ -475,6 +487,13 @@ local function hidePart(unit, field)
     else
       pcall(f.SetPoint, f, "TOP", uf, "BOTTOM", 0, a.h)
     end
+  end
+  if a.placed then   -- where the game puts it: left of its health bar
+    local uf = f:GetParent()
+    local hb = type(uf) == "table" and ((type(uf.HealthBarsContainer) == "table" and uf.HealthBarsContainer)
+      or (type(uf.healthBar) == "table" and uf.healthBar) or uf) or nil
+    pcall(f.ClearAllPoints, f)
+    if hb then pcall(f.SetPoint, f, "RIGHT", hb, "LEFT", 0, 0) end
   end
   if a.scale ~= nil then pcall(f.SetScale, f, a.scale or 1) end
 end
@@ -545,6 +564,37 @@ local function sizeKept(a, f, k)
   end
 end
 
+-- The raid target icon next to HunterPlates' bar: left of it, past the aggro
+-- side lines, at HunterPlates' plate size. The game anchors it to its own
+-- health bar, which is narrower: HunterPlates' bar would cover it (raid marks
+-- were invisible up to 1.12.0). HunterPlates' bar sits centered on the plate
+-- (plate CENTER + NAME_H/2, bar at the bottom of the BAR_H + NAME_H frame), so
+-- the icon is anchored to the game's own UnitFrame (all points on the plate)
+-- at that offset: it never hangs on a HunterPlates frame, which goes back to
+-- its pool when the mob dies. Placed again when the game lays the plate out.
+local function placeRaidIcon(a, f, p)
+  if a.scale == nil then
+    local okC, sc = pcall(f.GetScale, f)
+    sc = okC and plainNum(sc)
+    a.scale = (sc and sc > 0) and sc or false
+  end
+  local uf = f:GetParent()
+  if type(uf) ~= "table" then return end
+  -- in the icon's own units (its scale includes HunterPlates' plate size)
+  local x = -(BAR_W / 2 + opts.borderSize + 16) / (a.scale or 1)
+  local okP, pt, rel = pcall(f.GetPoint, f, 1)
+  local moved = okP and ((rel ~= nil and not isSecret(rel) and rel ~= uf) or (pt ~= nil and not isSecret(pt) and pt ~= "RIGHT"))
+  if a.relayout or moved or a.x ~= x then
+    pcall(f.ClearAllPoints, f)
+    pcall(f.SetPoint, f, "RIGHT", uf, "CENTER", x, 0)
+    a.placed, a.relayout, a.x = true, false, x
+  end
+  local want = (a.scale or 1) * p:GetScale()
+  local okG, cur = pcall(f.GetScale, f)
+  cur = okG and plainNum(cur)
+  if not cur or math.abs(cur - want) > 0.001 then pcall(f.SetScale, f, want) end
+end
+
 -- Kept parts drawn above HunterPlates' plate, so the bar can't cover them
 -- (1.4.0 in game: it covered the debuff icons). Checked again every 0.1 s in
 -- case the game resets it; their own strata and level come back with hidePart.
@@ -577,6 +627,7 @@ local function raiseKept(p, unit)
     end
     local so = KEEP_SCALE[a.field]
     if so then sizeKept(a, f, opts[so]) end
+    if a.field == "RaidTargetFrame" then placeRaidIcon(a, f, p) end
   end
 end
 
@@ -1804,7 +1855,7 @@ local function onAdded(unit)
     hideRegion(uf, list)
     local keep = {}
     for _, k in ipairs(KEEP) do
-      if opts[k.opt] then
+      if not k.opt or opts[k.opt] then
         local f = showPart(unit, uf, k.field)
         if f then keep[f] = true end
       end
@@ -2192,7 +2243,7 @@ function probe()   -- the local declared above the block
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.12.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.12.1 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
   add(("settings: plate size %d%% (your target %d%%), name size %d pt (your target %d pt), level size %d pt (your target %d pt), cast bar size %d%%, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s; minimap button %s"):format(
@@ -2331,6 +2382,10 @@ function probe()   -- the local declared above the block
       local cbc = uf and uf.CastBarsContainer
       if type(cbc) == "table" then geometry("cast bar", cbc) end
       state("cast bar", "CastBarsContainer", cbc)
+      local rtf = uf and uf.RaidTargetFrame
+      if type(rtf) == "table" then geometry("raid icon", rtf) end
+      state("raid icon", "RaidTargetFrame", rtf)
+      add("the target's raid mark: " .. show(GetRaidTargetIndex, "target"))
       add(("Blizzard's debuff frame on the target plate: AurasFrame %s, shown parts %d, ignores its parent's transparency %s, alpha %s"):format(
         yesno(type(af) == "table"), type(af) == "table" and countShown(af, 3) or 0,
         (okIA and not isSecret(ignA)) and yesno(ignA) or "?", (okAA and not isSecret(alA)) and ("%.2f"):format(alA) or "?"))

@@ -4,6 +4,12 @@ Newest first. After an update, log in again or type /reload in the game.
 All settings are in /hplates options (or Esc > Options > AddOns > HunterPlates).
 
 
+1.12.1
+------
+Fixed:
+- Raid marks (skull, cross, star ...) show again, left of the bar.
+
+
 1.12.0
 ------
 New:
