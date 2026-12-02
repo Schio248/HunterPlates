@@ -1,4 +1,4 @@
--- HunterPlates 1.8.0 for WoW: Forever (Interface 16001). No libraries.
+-- HunterPlates 1.9.0 for WoW: Forever (Interface 16001). No libraries.
 -- Settings are saved account-wide in HunterPlatesDB (/hplates options).
 --
 -- Enemy nameplates:
@@ -13,7 +13,7 @@
 --    where the range shows, border thickness, range label size, opacity out of range, bar text,
 --    number format, damage effect (full, simple, off), death effect,
 --    neutral/tapped colors, class colors for enemy players, name size of
---    untargeted mobs, aggro marker (a red "!" while the mob targets you),
+--    untargeted mobs, aggro (red side lines or a "!" while the mob targets you),
 --    Blizzard's cast bar with its spell icon.
 --  * Debuffs: Blizzard's own debuff icons (the game draws them and their
 --    timers) stay visible, drawn above HunterPlates' plate; setting. Addons
@@ -227,7 +227,8 @@ local OPTIONS = {
   { key = "deathFx", label = "Death effect", toggle = true, default = true },
   { key = "debuffs", label = "Debuffs above the plate (Blizzard's icons)", toggle = true, default = true },
   { key = "castBar", label = "Cast bar under the plate (Blizzard's)", toggle = true, default = true },
-  { key = "aggro", label = "Aggro marker (the mob targets you)", toggle = true, default = true },
+  { key = "aggroStyle", label = "Aggro (the mob targets you)", default = "lines",
+    choices = { { "lines", "Side lines" }, { "box", "\"!\" box" }, { "off", "Off" } } },
   { key = "reactionColors", label = "Neutral yellow, tapped gray (off: all red)", toggle = true, default = false },
   { key = "classColors", label = "Class colors for enemy players", toggle = true, default = true },
 }
@@ -243,6 +244,8 @@ local function loadOptions()
   end
   if db.damageStyle == nil and db.damageFx == false then db.damageStyle = "off" end   -- 1.2.0-1.5.3 checkbox
   db.damageFx = nil
+  if db.aggroStyle == nil and db.aggro == false then db.aggroStyle = "off" end   -- 1.7.0-1.8.0 checkbox
+  db.aggro = nil
   for _, o in ipairs(OPTIONS) do
     local v = db[o.key]
     if o.toggle then
@@ -646,6 +649,30 @@ local function newPlate()
   ag.text:SetText("!")
   ag:Hide()
   p.aggro = ag
+  -- aggro side lines: 3 short red lines fanning out of each side of the bar
+  -- while the mob targets you (aggroStyle "lines")
+  local function whiskers(dir)   -- dir -1: left side, 1: right side
+    local w = CreateFrame("Frame", nil, body)
+    w:SetSize(12, 16)
+    w.lines = {}
+    for i, y in ipairs({ 5, 0, -5 }) do
+      local rot = (i == 1 and 0.45 or i == 3 and -0.45 or 0) * dir
+      local shadow = solid(w, "BACKGROUND", 0, 0, 0, 0, 0.85)
+      shadow:SetSize(11, 4)
+      shadow:SetPoint("CENTER", w, "CENTER", 0, y)
+      local line = solid(w, "ARTWORK", 0, 0.95, 0.16, 0.12, 1)
+      line:SetSize(10, 2)
+      line:SetPoint("CENTER", w, "CENTER", 0, y)
+      if line.SetRotation then
+        pcall(line.SetRotation, line, rot)
+        pcall(shadow.SetRotation, shadow, rot)
+      end
+      w.lines[i] = line
+    end
+    w:Hide()
+    return w
+  end
+  p.aggroL, p.aggroR = whiskers(-1), whiskers(1)
 
   -- sparks and shards (not part of body, so they outlive its fade)
   p.sparks, p.shards, p.sparkI = {}, {}, 0
@@ -707,6 +734,8 @@ local function fixLevels(p)
   p.pill:SetFrameLevel(L + 2)
   p.pill2:SetFrameLevel(L + 2)
   p.aggro:SetFrameLevel(L + 2)
+  p.aggroL:SetFrameLevel(L + 2)
+  p.aggroR:SetFrameLevel(L + 2)
   p.ghost:SetFrameLevel(L + 3)
   p.chunk:SetFrameLevel(L + 4)
   p.sheen:SetFrameLevel(L + 5)
@@ -740,6 +769,10 @@ local function applyBorder(p)
   p.skull:SetPoint("BOTTOMLEFT", p.bar, "TOPLEFT", 0, gap - 1)
   p.aggro:ClearAllPoints()
   p.aggro:SetPoint("BOTTOMRIGHT", p.bar, "TOPRIGHT", 0, gap)
+  p.aggroL:ClearAllPoints()   -- side lines start 1 px outside the target rim
+  p.aggroL:SetPoint("RIGHT", p.bar, "LEFT", -(s + 2), 0)
+  p.aggroR:ClearAllPoints()
+  p.aggroR:SetPoint("LEFT", p.bar, "RIGHT", s + 2, 0)
   for _, f in ipairs({ p.pill, p.pill2 }) do
     f:ClearAllPoints()
     f:SetPoint("TOP", p.bar, "BOTTOM", 0, -gap)
@@ -783,6 +816,8 @@ release = function(p)
   p.pill:Hide()
   p.pill2:Hide()
   p.aggro:Hide()
+  p.aggroL:Hide()
+  p.aggroR:Hide()
   p.targetRim:Hide()
   p.border:Hide()
   p.borderOn = false
@@ -803,7 +838,7 @@ end
 
 local function layoutName(p)
   local lw = p.level:IsShown() and (p.level:GetStringWidth() + 3) or 15
-  local aw = opts.aggro and 15 or 0   -- room for the aggro marker
+  local aw = (opts.aggroStyle == "box") and 15 or 0   -- room for the "!" box
   p.name:SetWidth(mmax(20, BAR_W - lw - aw))
 end
 
@@ -1236,6 +1271,8 @@ local function shatter(p, gen)
   p.pill:Hide()
   p.pill2:Hide()
   p.aggro:Hide()
+  p.aggroL:Hide()
+  p.aggroR:Hide()
   p.dbg:Hide()
   p.targetRim:Hide()
   after(0.35, function() if p.gen == gen and p.dying then p.deathG:Play() end end)
@@ -1564,21 +1601,33 @@ local function setInfo(p, unit)
   layoutName(p)
 end
 
--- Aggro marker: shown while the mob targets you (aggro setting). A hidden
--- answer from the game goes to the marker through SetAlphaFromBoolean.
+-- Aggro: side lines or the "!" box (aggroStyle setting) while the mob
+-- targets you. A hidden answer from the game goes to them through
+-- SetAlphaFromBoolean.
 local function updateAggro(p, unit)
-  local m = p.aggro
-  if not opts.aggro or p.dying or not unit then m:Hide() return end
+  local on, off
+  if opts.aggroStyle == "lines" then on, off = { p.aggroL, p.aggroR }, { p.aggro }
+  elseif opts.aggroStyle == "box" then on, off = { p.aggro }, { p.aggroL, p.aggroR }
+  else on, off = {}, { p.aggro, p.aggroL, p.aggroR } end
+  for _, f in ipairs(off) do f:Hide() end
+  if p.dying or not unit then
+    for _, f in ipairs(on) do f:Hide() end
+    return
+  end
+  if #on == 0 then return end
   local ok, v = pcall(UnitIsUnit, unit .. "target", "player")
-  if not ok then m:Hide() return end
-  if isSecret(v) then
-    m:Show()
-    if not pcall(m.SetAlphaFromBoolean, m, v, 1, 0) then m:Hide() end
-  elseif v then
-    m:SetAlpha(1)
-    m:Show()
-  else
-    m:Hide()
+  for _, m in ipairs(on) do
+    if not ok then
+      m:Hide()
+    elseif isSecret(v) then
+      m:Show()
+      if not pcall(m.SetAlphaFromBoolean, m, v, 1, 0) then m:Hide() end
+    elseif v then
+      m:SetAlpha(1)
+      m:Show()
+    else
+      m:Hide()
+    end
   end
 end
 
@@ -1977,13 +2026,13 @@ local function probe()
   local _, build, _, toc = GetBuildInfo()
   local n = 0
   for _ in pairs(active) do n = n + 1 end
-  add(("HunterPlates 1.8.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
+  add(("HunterPlates 1.9.0 probe: build %s, interface %s, in combat %s, hunter %s, plates shown %d"):format(
     tostring(build), tostring(toc), yesno(inCombat()), yesno(isHunter), n))
   add(("death copies on screen %d, Lua errors this session %d"):format(copiesOut, errorsSeen))
-  add(("settings: plate size %d%%, name size %d pt, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro marker %s; game menu entry %s"):format(
+  add(("settings: plate size %d%%, name size %d pt, range on %s, target only %s, border %d px, range label %d%%, opacity out of range %d%%, bar text %s, numbers %s, damage effect %s, death effect %s, debuffs %s, cast bar %s, neutral/tapped colors %s, class colors %s, aggro %s; game menu entry %s"):format(
     floor(opts.size * 100 + 0.5), opts.nameSize, opts.rangeShow, opts.rangeTargetOnly and "on" or "off", opts.borderSize, floor(opts.labelSize * 100 + 0.5), floor(opts.fade * 100 + 0.5),
     opts.hpText, opts.numFormat, opts.damageStyle, opts.deathFx and "on" or "off",
-    opts.debuffs and "on" or "off", opts.castBar and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggro and "on" or "off", tostring(gameMenu)))
+    opts.debuffs and "on" or "off", opts.castBar and "on" or "off", opts.reactionColors and "on" or "off", opts.classColors and "on" or "off", opts.aggroStyle, tostring(gameMenu)))
   local t = UIParent:CreateTexture()
   add(("APIs: issecretvalue %s, GetNamePlateForUnit %s, C_Spell.IsSpellInRange %s, IsSpellInRange %s, CheckInteractDistance %s, IsPlayerSpell %s"):format(
     yesno(issecretvalue), yesno(api("C_NamePlate.GetNamePlateForUnit")), yesno(api("C_Spell.IsSpellInRange")),
@@ -2195,7 +2244,7 @@ local APPLY = {
   castBar = function() applyKeep("CastBarsContainer", "castBar") end,
   borderSize = function() eachPlate(applyBorder) end,
   nameSize = function() eachPlate(applyNameSize) end,
-  aggro = function() eachPlate(function(p, unit) updateAggro(p, unit); layoutName(p) end) end,
+  aggroStyle = function() eachPlate(function(p, unit) updateAggro(p, unit); layoutName(p) end) end,
   numFormat = function() eachPlate(function(p) if not p.secret and p.hp and p.hmax then setText(p, p.hp, p.hmax) end end) end,
 }
 
@@ -2400,7 +2449,7 @@ end
 
 ------------------------------------------------------------------ slash command
 local function help()
-  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors, class colors, name size, aggro marker, cast bar")
+  say("/hplates options - settings (also in the game's Options -> AddOns): sizes, range display, border, opacity, bar text, effects, debuffs, colors, class colors, name size, aggro, cast bar")
   say("/hplates test - preview plate: hits, range bands, fade and death")
   say("/hplates test hidden - the same preview through the hidden-health code path")
   say("/hplates probe - window with what this client allows and recent notes; Ctrl+C copies it")

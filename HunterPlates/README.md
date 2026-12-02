@@ -1,4 +1,4 @@
-# HunterPlates 1.8.0
+# HunterPlates 1.9.0
 
 Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`). Pure Lua, no libraries. Settings are saved account-wide in `HunterPlatesDB`.
 
@@ -11,7 +11,7 @@ Enemy nameplates for hunters on **WoW: Forever 1.60.x** (`## Interface: 16001`).
 | HP text | Current health on the left of the bar (`1,234`), percentage on the right (`82%`). |
 | Range (hunters only) | By default the bar's border (2 px, setting: 1–6 px) takes the band's color: **Melee** blue, **Dead zone** red, **Auto Shot range** green, **Out of range** gray. Setting: border, label, or both. Without a range to show (label only, other plates with "Range only on my target", non-hunters) there is no border (up to 1.5.2 it was black). The label sits under the bar: the band's name in white on its color, 13-point text, 18 px tall at 100% (label size setting: 50–200%). |
 | Fade | Beyond Auto Shot range (35 yd) the plate fades to 70% (setting: 20–100%). The game's own dimming of its plates (not targeted, far, behind walls) does not reach HunterPlates' plates (since 1.3.1). |
-| Aggro | A small red box with a white "!" at the right end of the name row while the mob targets you (not your pet). Setting: on/off. If the game hides whom the mob targets, its hidden answer drives the marker's visibility. |
+| Aggro | While the mob targets you (not your pet): 3 short red lines fanning out of each side of the bar, starting 1 px outside the target rim. Setting: Side lines, a small red "!" box at the right end of the name row, or Off. If the game hides whom the mob targets, its hidden answer drives the marker's visibility. |
 | Target | White 1 px rim around the target's bar: outside the border, or right around the bar when there is no border. |
 | Cast bar | Blizzard's own cast bar with the spell icon, where Blizzard puts it (under its health bar), drawn above HunterPlates' plate; the game draws it, hidden values included. Setting: on/off. |
 | Debuffs | Blizzard's own debuff icons stay visible where Blizzard puts them, drawn above HunterPlates' plate (since 1.5.2; before, the bar covered them): the game draws the icons and their timers (by default your own debuffs), hidden values included. Setting: on/off. |
@@ -120,7 +120,7 @@ Every event handler, timer and animation runs protected: a Lua error stops only 
 | Death effect | on / off | on | Off: the plate just goes when the mob dies; no copy, no shards. |
 | Debuffs above the plate (Blizzard's icons) | on / off | on | On: Blizzard's debuff frame (the UnitFrame's `AurasFrame`) ignores its parent's transparency and stays visible; the rest of Blizzard's plate stays invisible. Its own setting is put back when the plate goes. Off: hidden with the rest. |
 | Cast bar under the plate (Blizzard's) | on / off | on | Blizzard's cast bar (CastBarsContainer) ignores its parent's transparency and is drawn above HunterPlates' plate; its own settings come back when the plate goes. Off: hidden with the rest. |
-| Aggro marker (the mob targets you) | on / off | on | The red "!" next to the name while the mob targets you; the name leaves 15 px for it. |
+| Aggro (the mob targets you) | Side lines / "!" box / Off | Side lines | Side lines: 3 red lines on each side of the bar. "!" box: a red box next to the name (the name leaves 15 px for it). A saved "off" from the 1.7.0–1.8.0 checkbox becomes Off. |
 | Class colors for enemy players | on / off | on | Enemy players' bars in their class color; a class the game hides stays red. Mobs are not affected. |
 | Neutral yellow, tapped gray (off: all red) | on / off | off | Off: every bar is red. On: neutral mobs yellow, mobs tapped by someone else gray. |
 
@@ -149,6 +149,7 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.6.0: 169 offline tests: plus Full (flash, shine, shake on a big hit, sparks while draining), Simple (flash, no shine, no shake, no sparks, still drains), Off, the old saved checkbox value becoming Off, a broken value becoming Full; class colors (mage, warrior, a hidden class red, mobs red, checkbox off and on, a neutral player keeps its class color, the death copy keeps it).
 - 1.7.0: 188 offline tests: plus name size (10 pt default, 14 pt live with the skull, new plates, the 16 pt limit, Reset, the death copy), the aggro marker (a mob on you, on your pet, on nobody, turning to you and away within 0.1 s, a hidden yes and no answer, the name's room, the checkbox, the probe line, no marker on the death copy).
 - 1.8.0: 205 offline tests: plus the name size on targeted and untargeted mobs (swapping with the target, both death copies), Blizzard's cast bar (visible by default, drawn above the plate and raised again, the checkbox off and on without touching the debuff icons and the other way round, both parts restored when the plate goes, the probe's cast bar lines).
+- 1.9.0: 212 offline tests: the aggro tests for side lines (both sides, 3 lines fanning out, 1 px outside the rim and moving with the border, a mob on you, your pet or nobody, turning, hidden yes and no answers), the "!" box and Off, the name's room, the old saved checkbox becoming Off, no aggro on death copies.
 - In game, 1.0.0 (build 70862): the damage animation worked; the range pill showed only Melee and never faded; the death animation didn't show.
 - In game, 1.0.1: the pill showed the 28 yd fallback (Within / Beyond 28 yd), too coarse; the death animation still didn't show.
 - In game, 1.0.2: range works; the death animation still didn't show.
@@ -174,10 +175,12 @@ Other numbers are still edited at the top of `HunterPlates.lua` (then `/reload`)
 - 1.5.3: not reported back yet.
 - In game, 1.6.0 (friend): neutral mobs red (the neutral/tapped colors setting is off by default); names small unless the mob is targeted (the game likely draws the targeted plate bigger).
 - 1.7.0: not reported back yet.
-- 1.8.0: **not yet tested in game**.
+- 1.8.0: not reported back yet.
+- 1.9.0: **not yet tested in game**.
 
 ## Changes
 
+- **1.9.0:** aggro shown as red side lines by default (setting: Side lines, "!" box, Off).
 - **1.8.0:** name size only for mobs you haven't targeted (your target keeps 10 pt); Blizzard's cast bar with its spell icon shown under the plate (setting); `/hplates probe` shows the cast bar's size and anchor and the target's cast answers.
 - **1.7.0:** Name size setting (8–16 pt); aggro marker while the mob targets you (setting); `/hplates probe` shows whether the target targets you.
 - **1.6.0:** Damage effect setting Full / Simple / Off (Simple: no sparks, shine or shake); class colors for enemy players (setting, on by default).

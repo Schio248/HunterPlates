@@ -1,4 +1,4 @@
-HunterPlates 1.8.0 - quick guide
+HunterPlates 1.9.0 - quick guide
 ================================
 Enemy nameplates for hunters on WoW: Forever.
 
@@ -39,8 +39,9 @@ WHAT YOU SEE ON AN ENEMY PLATE
   In /hplates options: the damage effect Full, Simple (no sparks) or Off,
   and the death effect on or off.
 - Your target has a white rim around its bar.
-- A small red "!" next to the name: that mob is attacking you
-  (not your pet). Can be turned off.
+- Red lines sticking out of both sides of the bar: that mob is
+  attacking you (not your pet). In /hplates options: side lines,
+  a red "!" next to the name, or off.
 - The name size of mobs you haven't targeted can be set in
   /hplates options.
 - What a mob is casting shows under its bar: the game's own cast bar
